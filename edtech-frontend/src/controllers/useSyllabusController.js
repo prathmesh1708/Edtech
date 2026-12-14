@@ -31,6 +31,7 @@ const useSyllabusController = () => {
   const [currentSubject, setCurrentSubject] = useState(null);
   const [chapters, setChapters] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [chapterError, setChapterError] = useState(null);
 
   const selectBoard = useCallback((board) => {
     setSelectedBoard(board);
@@ -47,6 +48,7 @@ const useSyllabusController = () => {
   const fetchChapters = useCallback(async (subjectId) => {
     if (!subjectId) return;
     setLoading(true);
+    setChapterError(null);
     try {
       const localSubj = (allSubjects || subjects).find(s => s.id === subjectId || s._id === subjectId || s.name?.toLowerCase() === subjectId?.toLowerCase());
       if (localSubj && localSubj.chapters && localSubj.chapters.length > 0) {
@@ -110,6 +112,15 @@ const useSyllabusController = () => {
       }
     } catch (error) {
       console.error('Error fetching chapters for subject:', error);
+      // Clear rather than keep the previous subject's chapters: showing another
+      // subject's content is the defect being fixed, so fail visibly instead.
+      setCurrentSubject(null);
+      setChapters([]);
+      setChapterError(
+        error?.response?.status === 404
+          ? 'This syllabus is not available yet for your board and class.'
+          : 'Could not load chapters. Please retry.'
+      );
     } finally {
       setLoading(false);
     }
@@ -140,6 +151,7 @@ const useSyllabusController = () => {
     selectStateBoard,
     selectClass,
     fetchChapters,
+    chapterError,
     refreshSubjects,
     refreshPlans
   };

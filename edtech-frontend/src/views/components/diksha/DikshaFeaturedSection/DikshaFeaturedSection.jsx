@@ -11,7 +11,7 @@ import styles from './DikshaFeaturedSection.module.css';
  * DikshaFeaturedSection — up to 8 DIKSHA resources for a board / class (app values).
  * board / grade undefined = all boards / all classes.
  */
-const DikshaFeaturedSection = ({ board, grade }) => {
+const DikshaFeaturedSection = ({ board, grade, boardLabel }) => {
   const { isAuthenticated } = useAuth();
   const { items, loading, error, retry, available } = useDikshaController({ board, grade, limit: 8 });
 
@@ -30,6 +30,10 @@ const DikshaFeaturedSection = ({ board, grade }) => {
             <p className={styles.subtitle}>
               Openly licensed textbooks, videos and practice material from the Government of India's DIKSHA platform.
             </p>
+            <p className={styles.subtitle}>
+              Showing: {boardLabel || board || 'All boards'}
+              {grade ? ` • Class ${grade}` : ' • All classes'}
+            </p>
           </div>
         </div>
         {available && (
@@ -45,7 +49,7 @@ const DikshaFeaturedSection = ({ board, grade }) => {
         error={error}
         onRetry={retry}
         available={available}
-        unavailableText="Not available on DIKSHA for this board."
+        unavailableText={`DIKSHA has no content for ${boardLabel || board || 'this board'}.`}
         getLink={getLink}
       />
     </section>

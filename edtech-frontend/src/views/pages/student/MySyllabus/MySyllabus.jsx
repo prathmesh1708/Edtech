@@ -133,7 +133,8 @@ const MySyllabus = () => {
   const selectedBoardObj = selectedBoard === 'state'
     ? resolveBoardInfo(selectedStateBoard)
     : (BOARDS.find(b => b.id === selectedBoard) || { name: selectedBoard?.toUpperCase() });
-  const selectedClassObj = CLASSES.find(c => String(c.id) === selectedClass) || { name: `Class ${selectedClass}` };
+  const selectedClassObj = CLASSES.find(c => String(c.id) === String(selectedClass))
+    || { name: selectedClass ? `Class ${selectedClass}` : 'No class selected' };
   const availableSubjectList = allSubjects && allSubjects.length > 0 ? allSubjects : subjects;
 
   return (
@@ -143,7 +144,9 @@ const MySyllabus = () => {
           <div>
             <h2 className={styles.headerTitle}>Syllabus & Subscription Hub</h2>
             <p className={styles.headerSubtitle}>
-              Choose a preset subscription plan or build a custom subject-wise plan tailored to your needs.
+              {selectedClass
+                ? <>Showing <strong>{selectedBoardObj.name}</strong> · <strong>{selectedClassObj.name}</strong>. Choose a preset plan or build a custom subject-wise plan.</>
+                : <>Select your <strong>class</strong> below to load your syllabus.</>}
             </p>
           </div>
           <button onClick={refreshSubjects} className={styles.refreshButton}>

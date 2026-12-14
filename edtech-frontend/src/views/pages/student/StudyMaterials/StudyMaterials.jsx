@@ -33,11 +33,13 @@ const resolveUserBoard = (userBoard, fallbackStateBoard) => {
   return 'cbse';
 };
 
+// Returns null when the class is unknown. It must not fall back to '10': showing Class 10
+// material to a student of another class is the defect this page shares with the syllabus.
 const resolveUserClass = (classId, fallbackClass) => {
   const n = String(classId || '').match(/\d+/)?.[0];
   if (n && CLASS_OPTIONS.some((c) => c.id === String(Number(n)))) return String(Number(n));
   const f = String(fallbackClass || '').match(/\d+/)?.[0];
-  return f && CLASS_OPTIONS.some((c) => c.id === f) ? f : '10';
+  return f && CLASS_OPTIONS.some((c) => c.id === String(Number(f))) ? String(Number(f)) : null;
 };
 
 const StudyMaterials = () => {
@@ -57,8 +59,9 @@ const StudyMaterials = () => {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
 
-  const filters = useDikshaFilters({ board, grade });
-  const list = useDikshaController({ board, grade, subject, type, q, page });
+  const hasScope = Boolean(board && grade);
+  const filters = useDikshaFilters({ board, grade, enabled: hasScope });
+  const list = useDikshaController({ board, grade, subject, type, q, page, enabled: hasScope });
 
   const boardName = BOARD_OPTIONS.find((o) => o.id === board)?.name || board;
   const isDefaultScope = board === initial.board && grade === initial.grade;
@@ -80,7 +83,9 @@ const StudyMaterials = () => {
           <div>
             <h1 className={styles.headerTitle}>Study Materials</h1>
             <p className={styles.headerSubtitle}>
-              Free, openly licensed resources from DIKSHA for <strong>{boardName}</strong> · <strong>Class {grade}</strong> only
+              {hasScope
+                ? <>Free, openly licensed resources from DIKSHA for <strong>{boardName}</strong> · <strong>Class {grade}</strong> only</>
+                : 'Choose your class to see DIKSHA resources for it.'}
             </p>
           </div>
           {!isDefaultScope && (
@@ -146,6 +151,11 @@ const StudyMaterials = () => {
         )}
       </header>
 
+      {!hasScope ? (
+        <p className={styles.headerSubtitle} style={{ padding: 'var(--space-6) 0' }}>
+          Select a class above to load study materials.
+        </p>
+      ) : (
       <DikshaResourceGrid
         items={list.items}
         loading={list.loading}
@@ -161,6 +171,7 @@ const StudyMaterials = () => {
         }}
         getLink={getLink}
       />
+      )}
     </div>
   );
 };

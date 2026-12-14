@@ -49,6 +49,7 @@ const SubjectDetail = () => {
     currentSubject,
     chapters = [],
     fetchChapters,
+    chapterError,
     loading,
     selectedBoard,
     selectedStateBoard,
@@ -77,7 +78,11 @@ const SubjectDetail = () => {
   };
 
   const selectedBoardObj = resolveBoardInfo(activeSubject.board || (selectedBoard === 'state' ? selectedStateBoard : selectedBoard));
-  const selectedClassObj = CLASSES.find(c => String(c.id) === (activeSubject.classLevel || activeSubject.class || selectedClass)) || { name: `Class ${selectedClass}` };
+  // Prefer the class the subject itself reports, so a scope mismatch shows up here
+  // rather than being masked by the currently selected class.
+  const subjectClass = String(activeSubject.classLevel ?? activeSubject.class ?? selectedClass ?? '');
+  const selectedClassObj = CLASSES.find(c => String(c.id) === subjectClass)
+    || { name: subjectClass ? `Class ${subjectClass}` : 'Class not set' };
 
   const handleChapterClick = (chapterId) => {
     navigate(generateRoute(ROUTES.CHAPTER_VIEW, { chapterId }), {
@@ -166,8 +171,12 @@ const SubjectDetail = () => {
       ) : (
         <div style={{ textAlign: 'center', padding: '40px', background: 'var(--color-surface)', borderRadius: 'var(--radius-xl)', border: '1px dashed var(--color-border)' }}>
           <AlertCircle size={32} color="var(--color-text-tertiary)" style={{ marginBottom: '8px' }} />
-          <h4 style={{ fontWeight: '600' }}>No Chapters Available Yet</h4>
-          <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>Chapters can be added dynamically by an Admin in the Admin Panel.</p>
+          <h4 style={{ fontWeight: '600' }}>
+            {chapterError ? 'Chapters Unavailable' : 'No Chapters Available Yet'}
+          </h4>
+          <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>
+            {chapterError || 'Chapters can be added dynamically by an Admin in the Admin Panel.'}
+          </p>
         </div>
       )}
     </div>

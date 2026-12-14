@@ -39,8 +39,11 @@ export const SyllabusProvider = ({ children }) => {
   const [selectedStateBoard, setSelectedStateBoard] = useState(() => {
     return user?.stateBoard || 'state-mp';
   });
+  // No silent '10' default: guessing a class is what surfaced Class 10 content to a
+  // Class 1 student. Null means "not chosen yet" and the UI asks for it.
   const [selectedClass, setSelectedClass] = useState(() => {
-    return user?.classId ? String(user.classId) : '10';
+    const n = String(user?.classId ?? '').match(/\d+/)?.[0];
+    return n && Number(n) >= 1 && Number(n) <= 12 ? String(Number(n)) : null;
   });
   const [subjects, setSubjects] = useState([]);
   const [plans, setPlans] = useState(DEFAULT_PLANS);
@@ -70,8 +73,9 @@ export const SyllabusProvider = ({ children }) => {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (user?.classId) {
-      setSelectedClass(String(user.classId));
+    const n = String(user?.classId ?? '').match(/\d+/)?.[0];
+    if (n && Number(n) >= 1 && Number(n) <= 12) {
+      setSelectedClass(String(Number(n)));
     }
     if (user?.board) {
       const uBoard = user.board.toLowerCase();
@@ -108,38 +112,40 @@ export const SyllabusProvider = ({ children }) => {
           icon: item.icon || 'BookOpen',
           chapters: item.chapters || [],
           chapterCount: item.chapters ? item.chapters.length : 0,
+          classLevel: String(item.class ?? item.classId ?? selectedClass ?? ''),
+          board: item.board || targetQueryBoard,
           rawItem: item
         }));
         setSubjects(formattedSubjects);
       } else {
-        const nc = String(selectedClass).replace(/\D+/g, '') || '10';
+        const nc = String(selectedClass).replace(/\D+/g, '');
         const isMP = targetQueryBoard === 'state-mp' || targetQueryBoard === 'mp';
         const isUP = targetQueryBoard === 'state-up' || targetQueryBoard === 'up';
 
         let defaultFallbackSubjects = [];
         if (isMP) {
           defaultFallbackSubjects = [
-            { id: `default-mp-math-${nc}`, name: 'Mathematics (MPBSE Ganit)', code: `MP-MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, description: 'MP Board Mathematics' },
-            { id: `default-mp-sci-${nc}`, name: 'Science (MPBSE Vigyan)', code: `MP-SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, description: 'MP Board Science' },
-            { id: `default-mp-sst-${nc}`, name: 'Social Science (MPBSE Samajik Vigyan)', code: `MP-SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, description: 'MP Board Social Science' },
-            { id: `default-mp-hin-${nc}`, name: 'Hindi (MPBSE Hindi Vishesh)', code: `MP-HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, description: 'MP Board Hindi Special' },
-            { id: `default-mp-eng-${nc}`, name: 'English (MPBSE English General)', code: `MP-ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, description: 'MP Board English General' }
+            { id: `default-mp-math-${nc}`, name: 'Mathematics (MPBSE Ganit)', code: `MP-MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, classLevel: nc, description: 'MP Board Mathematics' },
+            { id: `default-mp-sci-${nc}`, name: 'Science (MPBSE Vigyan)', code: `MP-SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, classLevel: nc, description: 'MP Board Science' },
+            { id: `default-mp-sst-${nc}`, name: 'Social Science (MPBSE Samajik Vigyan)', code: `MP-SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, classLevel: nc, description: 'MP Board Social Science' },
+            { id: `default-mp-hin-${nc}`, name: 'Hindi (MPBSE Hindi Vishesh)', code: `MP-HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'MP Board Hindi Special' },
+            { id: `default-mp-eng-${nc}`, name: 'English (MPBSE English General)', code: `MP-ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'MP Board English General' }
           ];
         } else if (isUP) {
           defaultFallbackSubjects = [
-            { id: `default-up-math-${nc}`, name: 'Mathematics (UPMSP Ganit)', code: `UP-MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, description: 'UP Board Mathematics' },
-            { id: `default-up-sci-${nc}`, name: 'Science (UPMSP Vigyan)', code: `UP-SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, description: 'UP Board Science' },
-            { id: `default-up-sst-${nc}`, name: 'Social Science (UPMSP Samajik Vigyan)', code: `UP-SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, description: 'UP Board Social Science' },
-            { id: `default-up-hin-${nc}`, name: 'Hindi (UPMSP Hindi)', code: `UP-HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, description: 'UP Board Hindi' },
-            { id: `default-up-eng-${nc}`, name: 'English (UPMSP English)', code: `UP-ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, description: 'UP Board English' }
+            { id: `default-up-math-${nc}`, name: 'Mathematics (UPMSP Ganit)', code: `UP-MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, classLevel: nc, description: 'UP Board Mathematics' },
+            { id: `default-up-sci-${nc}`, name: 'Science (UPMSP Vigyan)', code: `UP-SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, classLevel: nc, description: 'UP Board Science' },
+            { id: `default-up-sst-${nc}`, name: 'Social Science (UPMSP Samajik Vigyan)', code: `UP-SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, classLevel: nc, description: 'UP Board Social Science' },
+            { id: `default-up-hin-${nc}`, name: 'Hindi (UPMSP Hindi)', code: `UP-HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'UP Board Hindi' },
+            { id: `default-up-eng-${nc}`, name: 'English (UPMSP English)', code: `UP-ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'UP Board English' }
           ];
         } else {
           defaultFallbackSubjects = [
-            { id: `default-math-${nc}`, name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, description: 'Mathematics Core' },
-            { id: `default-sci-${nc}`, name: 'Science', code: `SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, description: 'Physics, Chemistry & Biology' },
-            { id: `default-eng-${nc}`, name: 'English', code: `ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, description: 'English Grammar & Literature' },
-            { id: `default-sst-${nc}`, name: 'Social Science', code: `SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, description: 'History & Geography' },
-            { id: `default-hin-${nc}`, name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, description: 'Hindi Vyakaran' }
+            { id: `default-math-${nc}`, name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, classLevel: nc, description: 'Mathematics Core' },
+            { id: `default-sci-${nc}`, name: 'Science', code: `SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, classLevel: nc, description: 'Physics, Chemistry & Biology' },
+            { id: `default-eng-${nc}`, name: 'English', code: `ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'English Grammar & Literature' },
+            { id: `default-sst-${nc}`, name: 'Social Science', code: `SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, classLevel: nc, description: 'History & Geography' },
+            { id: `default-hin-${nc}`, name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'Hindi Vyakaran' }
           ];
         }
         setSubjects(defaultFallbackSubjects);
@@ -147,13 +153,13 @@ export const SyllabusProvider = ({ children }) => {
     } catch (err) {
       console.error('Error fetching subjects from backend:', err);
       setError(err.message || 'Failed to fetch syllabus data');
-      const nc = String(selectedClass).replace(/\D+/g, '') || '10';
+      const nc = String(selectedClass).replace(/\D+/g, '');
       const defaultFallbackSubjects = [
-        { id: `default-math-${nc}`, name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, description: 'Mathematics Core' },
-        { id: `default-sci-${nc}`, name: 'Science', code: `SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, description: 'Physics, Chemistry & Biology' },
-        { id: `default-eng-${nc}`, name: 'English', code: `ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, description: 'English Grammar & Literature' },
-        { id: `default-sst-${nc}`, name: 'Social Science', code: `SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, description: 'History & Geography' },
-        { id: `default-hin-${nc}`, name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, description: 'Hindi Vyakaran' }
+        { id: `default-math-${nc}`, name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, classLevel: nc, description: 'Mathematics Core' },
+        { id: `default-sci-${nc}`, name: 'Science', code: `SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, classLevel: nc, description: 'Physics, Chemistry & Biology' },
+        { id: `default-eng-${nc}`, name: 'English', code: `ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'English Grammar & Literature' },
+        { id: `default-sst-${nc}`, name: 'Social Science', code: `SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, classLevel: nc, description: 'History & Geography' },
+        { id: `default-hin-${nc}`, name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'Hindi Vyakaran' }
       ];
       setSubjects(defaultFallbackSubjects);
     } finally {

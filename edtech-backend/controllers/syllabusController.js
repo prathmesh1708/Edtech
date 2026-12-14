@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Syllabus from '../models/Syllabus.js';
 import Subject from '../models/Subject.js';
 
@@ -68,9 +69,26 @@ export const getBoardRegex = (b) => {
 };
 
 export const normClass = (c) => {
-  if (!c) return '10';
+  if (c === undefined || c === null || String(c).trim() === '') return null;
   const match = String(c).match(/\d+/);
-  return match ? match[0] : String(c).replace(/class/i, '').trim();
+  if (!match) return null;
+  const n = Number(match[0]);
+  return n >= 1 && n <= 12 ? String(n) : null;
+};
+
+/**
+ * Anchored matcher for a stored class value.
+ *
+ * `class` / `classId` are free-form strings ('1', 'Class 1', 'Class-1', '1st'), so the
+ * match must be exact. An unanchored /1/ also matches '10', '11' and '12', which made a
+ * Class 1 request return the Class 10 syllabus.
+ */
+export const classMatchRegex = (nc) => new RegExp(`^\\s*(class\\s*[-_]?\\s*)?0*${nc}\\s*(st|nd|rd|th)?\\s*$`, 'i');
+
+/** Exact-match $or clause for both class field spellings. */
+export const classFilterClause = (nc) => {
+  const re = classMatchRegex(nc);
+  return [{ class: re }, { classId: re }];
 };
 
 // Default initial seed data for popular boards including State Boards (MP Board, UP Board, CBSE, etc.)
@@ -448,6 +466,70 @@ const seedIfEmpty = async () => {
 };
 
 /**
+ * Placeholder curriculum for a board + class that has no curated rows yet.
+ *
+ * The generated `_id` encodes board, class and index (`curated-<board>-<class>-<i>`) so
+ * that `getSyllabusById` can rebuild exactly this subject instead of falling through to
+ * an unrelated one.
+ */
+export const buildDefaultSubjects = (nb, nc, boardDisplayName) => {
+  let defaultSubjects;
+  if (nb === 'mp') {
+    defaultSubjects = [
+      { name: 'Mathematics (MPBSE Ganit)', code: `MP-MATH-${nc}`, color: '#4F6EF7', desc: `MP Board Class ${nc} Mathematics curriculum` },
+      { name: 'Science (MPBSE Vigyan)', code: `MP-SCI-${nc}`, color: '#22C55E', desc: `MP Board Class ${nc} Science fundamentals` },
+      { name: 'Social Science (MPBSE Samajik Vigyan)', code: `MP-SST-${nc}`, color: '#F59E0B', desc: 'MP Board History, Geography, Civics and Economics' },
+      { name: 'Hindi (MPBSE Hindi Vishesh)', code: `MP-HIN-${nc}`, color: '#8B5CF6', desc: 'MP Board Hindi Vyakaran, Gadya evam Kavya' },
+      { name: 'English (MPBSE English General)', code: `MP-ENG-${nc}`, color: '#EC4899', desc: 'MP Board English Literature and Grammar' }
+    ];
+  } else if (nb === 'up') {
+    defaultSubjects = [
+      { name: 'Mathematics (UPMSP Ganit)', code: `UP-MATH-${nc}`, color: '#4F6EF7', desc: `UP Board Class ${nc} Mathematics curriculum` },
+      { name: 'Science (UPMSP Vigyan)', code: `UP-SCI-${nc}`, color: '#22C55E', desc: `UP Board Class ${nc} Science fundamentals` },
+      { name: 'Social Science (UPMSP Samajik Vigyan)', code: `UP-SST-${nc}`, color: '#F59E0B', desc: 'UP Board Social Science curriculum' },
+      { name: 'Hindi (UPMSP Hindi)', code: `UP-HIN-${nc}`, color: '#8B5CF6', desc: 'UP Board Hindi Sahitya evam Vyakaran' },
+      { name: 'English (UPMSP English)', code: `UP-ENG-${nc}`, color: '#EC4899', desc: 'UP Board English Literature and Grammar' }
+    ];
+  } else {
+    defaultSubjects = [
+      { name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', desc: 'Numbers, Algebra, Geometry, and Mensuration' },
+      { name: 'Science', code: `SCI-${nc}`, color: '#22C55E', desc: 'Physics, Chemistry, and Biology fundamentals' },
+      { name: 'English', code: `ENG-${nc}`, color: '#EC4899', desc: 'Grammar, Literature, and Reading Comprehension' },
+      { name: 'Social Studies', code: `SST-${nc}`, color: '#F59E0B', desc: 'History, Geography, and Civics' },
+      { name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', desc: 'Hindi Vyakaran and Sahitya' }
+    ];
+  }
+
+  return defaultSubjects.map((d, i) => ({
+    _id: `curated-${nb}-${nc}-${i}`,
+    board: boardDisplayName,
+    class: nc,
+    subjectName: d.name,
+    subjectCode: d.code,
+    description: `Official ${boardDisplayName} Class ${nc} ${d.name} syllabus. ${d.desc}.`,
+    color: d.color,
+    icon: 'BookOpen',
+    status: 'Published',
+    isPlaceholder: true,
+    chapters: [
+      { title: `Chapter 1: ${d.name} Overview & Foundations`, description: 'Core topics and fundamental concepts', progress: 0 },
+      { title: `Chapter 2: Advanced ${d.name} Practice`, description: 'Exemplar exercises and practice questions', progress: 0 }
+    ],
+    adminCurated: true,
+    adminName: 'Academic Admin Council'
+  }));
+};
+
+/** Rebuilds a synthesized subject from a `curated-<board>-<class>-<index>` id. */
+export const resolveCuratedId = (id) => {
+  const m = /^curated-(.+)-(\d{1,2})-(\d+)$/.exec(String(id || ''));
+  if (!m) return null;
+  const [, nb, nc, idx] = m;
+  if (Number(nc) < 1 || Number(nc) > 12) return null;
+  return buildDefaultSubjects(nb, nc, getBoardDisplayName(nb))[Number(idx)] || null;
+};
+
+/**
  * @desc    Get all syllabus items (filtered by board, class, status)
  * @route   GET /api/syllabus
  * @access  Public
@@ -471,11 +553,8 @@ export const getSyllabuses = async (req, res) => {
         { board: nb }
       ];
     }
-    if (classVal) {
-      const classFilter = [
-        { class: { $regex: nc, $options: 'i' } },
-        { classId: { $regex: nc, $options: 'i' } }
-      ];
+    if (classVal && nc) {
+      const classFilter = classFilterClause(nc);
       if (filter.$or) {
         filter.$and = [{ $or: filter.$or }, { $or: classFilter }];
         delete filter.$or;
@@ -510,11 +589,8 @@ export const getSyllabuses = async (req, res) => {
     if (queryBoard) {
       subjectFilter.board = { $regex: boardRegex };
     }
-    if (classVal) {
-      subjectFilter.$or = [
-        { classId: { $regex: nc, $options: 'i' } },
-        { class: { $regex: nc, $options: 'i' } }
-      ];
+    if (classVal && nc) {
+      subjectFilter.$or = classFilterClause(nc);
     }
     const adminSubjects = await Subject.find(subjectFilter).sort({ createdAt: -1 }).maxTimeMS(3000);
 
@@ -565,60 +641,36 @@ export const getSyllabuses = async (req, res) => {
 
     let results = Array.from(subjectMap.values());
 
-    // If no subjects found for this specific class & board, generate default dynamic curriculum subjects
-    if (results.length === 0) {
-      const isState = nb === 'mp' || nb === 'up' || nb === 'maharashtra' || nb === 'bihar' || nb === 'rajasthan' || nb === 'state';
-      
-      let defaultSubjects = [];
-      if (nb === 'mp') {
-        defaultSubjects = [
-          { name: 'Mathematics (MPBSE Ganit)', code: `MP-MATH-${nc}`, color: '#4F6EF7', desc: 'MP Board Class ' + nc + ' Mathematics curriculum' },
-          { name: 'Science (MPBSE Vigyan)', code: `MP-SCI-${nc}`, color: '#22C55E', desc: 'MP Board Class ' + nc + ' Science fundamentals' },
-          { name: 'Social Science (MPBSE Samajik Vigyan)', code: `MP-SST-${nc}`, color: '#F59E0B', desc: 'MP Board History, Geography, Civics and Economics' },
-          { name: 'Hindi (MPBSE Hindi Vishesh)', code: `MP-HIN-${nc}`, color: '#8B5CF6', desc: 'MP Board Hindi Vyakaran, Gadya evam Kavya' },
-          { name: 'English (MPBSE English General)', code: `MP-ENG-${nc}`, color: '#EC4899', desc: 'MP Board English Literature and Grammar' }
-        ];
-      } else if (nb === 'up') {
-        defaultSubjects = [
-          { name: 'Mathematics (UPMSP Ganit)', code: `UP-MATH-${nc}`, color: '#4F6EF7', desc: 'UP Board Class ' + nc + ' Mathematics curriculum' },
-          { name: 'Science (UPMSP Vigyan)', code: `UP-SCI-${nc}`, color: '#22C55E', desc: 'UP Board Class ' + nc + ' Science fundamentals' },
-          { name: 'Social Science (UPMSP Samajik Vigyan)', code: `UP-SST-${nc}`, color: '#F59E0B', desc: 'UP Board Social Science curriculum' },
-          { name: 'Hindi (UPMSP Hindi)', code: `UP-HIN-${nc}`, color: '#8B5CF6', desc: 'UP Board Hindi Sahitya evam Vyakaran' },
-          { name: 'English (UPMSP English)', code: `UP-ENG-${nc}`, color: '#EC4899', desc: 'UP Board English Literature and Grammar' }
-        ];
-      } else {
-        defaultSubjects = [
-          { name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', desc: 'Numbers, Algebra, Geometry, and Mensuration' },
-          { name: 'Science', code: `SCI-${nc}`, color: '#22C55E', desc: 'Physics, Chemistry, and Biology fundamentals' },
-          { name: 'English', code: `ENG-${nc}`, color: '#EC4899', desc: 'Grammar, Literature, and Reading Comprehension' },
-          { name: 'Social Studies', code: `SST-${nc}`, color: '#F59E0B', desc: 'History, Geography, and Civics' },
-          { name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', desc: 'Hindi Vyakaran and Sahitya' }
-        ];
-      }
-
-      results = defaultSubjects.map((d, i) => ({
-        _id: `curated-${nb}-${nc}-${i}`,
-        board: boardDisplayName,
-        class: nc,
-        subjectName: d.name,
-        subjectCode: d.code,
-        description: `Official ${boardDisplayName} Class ${nc} ${d.name} syllabus. ${d.desc}.`,
-        color: d.color,
-        icon: 'BookOpen',
-        status: 'Published',
-        chapters: [
-          { title: `Chapter 1: ${d.name} Overview & Foundations`, description: 'Core topics and fundamental concepts', progress: 0 },
-          { title: `Chapter 2: Advanced ${d.name} Practice`, description: 'Exemplar exercises and practice questions', progress: 0 }
-        ],
-        adminCurated: true,
-        adminName: 'Academic Admin Council'
-      }));
+    // Fill the rest of the curriculum with placeholders for this exact board + class.
+    // Stored rows always win (they are added to subjectMap first), so persisting one
+    // subject no longer makes the other curated subjects for that class disappear.
+    // Only ever for a class the caller actually asked for, so Class 1 can never be
+    // answered with another class's subjects.
+    if (nc) {
+      buildDefaultSubjects(nb, nc, boardDisplayName).forEach((ph) => {
+        const key = String(ph.subjectName).trim().toLowerCase();
+        if (!subjectMap.has(key)) subjectMap.set(key, ph);
+      });
+      results = Array.from(subjectMap.values());
     }
 
     res.json(results);
   } catch (error) {
-    console.warn('MongoDB query failed in getSyllabuses, returning fallback seed data:', error.message);
-    let fallback = DEFAULT_SYLLABUS_SEED;
+    console.warn('MongoDB query failed in getSyllabuses, returning scoped fallback data:', error.message);
+    // Never return the whole seed: it is Class 10 data and would be shown for any class.
+    const nb = normBoard(stateBoard || board);
+    const nc = normClass(classVal);
+    const boardRegex = getBoardRegex(stateBoard || board);
+
+    let fallback = DEFAULT_SYLLABUS_SEED.filter((sd) => {
+      if ((stateBoard || board) && !(boardRegex.test(String(sd.board)) || String(sd.board) === nb)) return false;
+      if (nc && !classMatchRegex(nc).test(String(sd.class))) return false;
+      return true;
+    });
+
+    if (fallback.length === 0 && nc) {
+      fallback = buildDefaultSubjects(nb, nc, getBoardDisplayName(stateBoard || board));
+    }
     res.json(fallback);
   }
 };
@@ -629,18 +681,34 @@ export const getSyllabuses = async (req, res) => {
  * @access  Public
  */
 export const getSyllabusById = async (req, res) => {
+  const { id } = req.params;
   try {
-    let syllabus = await Syllabus.findById(req.params.id).maxTimeMS(3000);
-    
-    // Check Subject model if not found in Syllabus collection
+    // Stored rows win over anything synthesized. A curated placeholder that an admin
+    // has edited is saved under its own 'curated-...' id, so checking the database
+    // first is what makes those edits (chapters, topics) visible to students; the
+    // synthesized version below is only for ids that were never saved.
+    // Syllabus._id is a free-form String ('sys-...'), so any id is queryable here.
+    let syllabus = await Syllabus.findById(id).maxTimeMS(3000);
+
     if (!syllabus) {
-      const subjectDoc = await Subject.findById(req.params.id).maxTimeMS(3000);
+      // A synthesized id carries its own board + class; rebuild that exact subject.
+      const curated = resolveCuratedId(id);
+      if (curated) return res.json(curated);
+
+      const seedMatch = DEFAULT_SYLLABUS_SEED.find((sd) => sd._id === id);
+      if (seedMatch) return res.json(seedMatch);
+    }
+
+    // Check Subject model if not found. Its _id IS an ObjectId, so gate the lookup:
+    // an unparseable id would otherwise throw a CastError into the catch block.
+    if (!syllabus && mongoose.Types.ObjectId.isValid(id)) {
+      const subjectDoc = await Subject.findById(id).maxTimeMS(3000);
       if (subjectDoc) {
         const subName = subjectDoc.subjectName || 'Subject';
         syllabus = {
           _id: subjectDoc._id,
           board: subjectDoc.board || 'CBSE',
-          class: subjectDoc.classId || '10',
+          class: normClass(subjectDoc.classId) ?? subjectDoc.classId ?? null,
           subjectName: subName,
           subjectCode: subjectDoc.subjectCode || 'SUB-101',
           description: subjectDoc.description || `Official ${subName} syllabus set by Admin.`,
@@ -677,41 +745,9 @@ export const getSyllabusById = async (req, res) => {
       }
     }
 
+    // The id is a valid ObjectId but matches nothing in either collection.
     if (!syllabus) {
-      const seedMatch = DEFAULT_SYLLABUS_SEED.find(s => s._id === req.params.id);
-      if (seedMatch) return res.json(seedMatch);
-
-      // Return a structured fallback syllabus object
-      return res.json({
-        _id: req.params.id,
-        subjectName: 'Mathematics',
-        subjectCode: 'MATH-10',
-        description: 'Official Mathematics syllabus covering Core Fundamentals and Advanced Practice.',
-        color: '#4F6EF7',
-        chapters: [
-          {
-            _id: `ch-gen-1`,
-            title: 'Chapter 1: Mathematics Core Fundamentals',
-            description: 'Key concepts, rules, and fundamental problem solving',
-            progress: 50,
-            topics: [
-              { name: 'Introduction & Basic Concepts', completed: true },
-              { name: 'Fundamental Properties & Proofs', completed: false }
-            ],
-            resources: []
-          },
-          {
-            _id: `ch-gen-2`,
-            title: 'Chapter 2: Advanced Practice & Exemplar Problems',
-            description: 'Step-by-step exercise solutions and practice tests',
-            progress: 0,
-            topics: [
-              { name: 'Exemplar Practice Questions', completed: false }
-            ],
-            resources: []
-          }
-        ]
-      });
+      return res.status(404).json({ message: `No syllabus found for id '${id}'.` });
     }
 
     // Ensure chapters is never empty
@@ -738,9 +774,10 @@ export const getSyllabusById = async (req, res) => {
 
     res.json(sObj);
   } catch (error) {
-    console.warn('MongoDB query timed out in getSyllabusById, using fallback match:', error.message);
-    const seedMatch = DEFAULT_SYLLABUS_SEED.find(s => s._id === req.params.id) || DEFAULT_SYLLABUS_SEED[0];
-    res.json(seedMatch);
+    console.warn('MongoDB query failed in getSyllabusById:', error.message);
+    // Previously fell back to DEFAULT_SYLLABUS_SEED[0] (Class 10 Mathematics), which made
+    // every unresolved id render Real Numbers / Polynomials regardless of the real subject.
+    res.status(503).json({ message: 'Syllabus is temporarily unavailable. Please retry.' });
   }
 };
 
@@ -768,6 +805,9 @@ export const createSyllabus = async (req, res) => {
 
   const normalizedB = normBoard(board);
   const normalizedC = normClass(classVal);
+  if (!normalizedC) {
+    return res.status(400).json({ message: `Invalid class '${classVal}'. Expected a class from 1 to 12.` });
+  }
 
   const syllabusObj = {
     _id: `sys-${Date.now()}`,
@@ -873,13 +913,18 @@ export const updateSyllabus = async (req, res) => {
     console.warn('MongoDB update failed in updateSyllabus:', error.message);
   }
 
-  // Fallback for seed / in-memory objects if MongoDB fails or item not in DB
+  // The id is not in MongoDB. This is the normal path for a curated placeholder
+  // ("curated-<board>-<class>-<n>"), which getSyllabuses synthesizes for a board+class
+  // that has no stored rows yet. Editing one used to report success and persist
+  // nothing, so the admin's chapters/topics silently vanished on the next fetch.
+  // Persist it instead, reusing the id (Syllabus._id is a String) so the edit is
+  // idempotent and the stored row replaces the placeholder from then on.
   if (!updatedObj) {
     const seedMatch = DEFAULT_SYLLABUS_SEED.find(s => s._id === req.params.id);
-    updatedObj = {
+    const draft = {
       _id: req.params.id,
       board: board !== undefined ? normBoard(board) : (seedMatch?.board || 'cbse'),
-      class: classVal !== undefined ? normClass(classVal) : (seedMatch?.class || '10'),
+      class: classVal !== undefined ? normClass(classVal) : (seedMatch?.class ?? null),
       subjectName: subjectName !== undefined ? subjectName : (seedMatch?.subjectName || 'Subject'),
       subjectCode: subjectCode !== undefined ? subjectCode : (seedMatch?.subjectCode || ''),
       description: description !== undefined ? description : (seedMatch?.description || ''),
@@ -888,6 +933,20 @@ export const updateSyllabus = async (req, res) => {
       status: status !== undefined ? status : (seedMatch?.status || 'Published'),
       chapters: chapters !== undefined ? chapters : (seedMatch?.chapters || [])
     };
+
+    if (draft.class && draft.subjectName) {
+      try {
+        const created = await Syllabus.findOneAndUpdate(
+          { _id: draft._id },
+          { $set: draft },
+          { new: true, upsert: true, setDefaultsOnInsert: true, maxTimeMS: 3000 }
+        );
+        updatedObj = created?.toObject ? created.toObject() : created;
+      } catch (error) {
+        console.warn('MongoDB upsert failed in updateSyllabus:', error.message);
+      }
+    }
+    if (!updatedObj) updatedObj = draft;
   }
 
   // Sync with in-memory seed list so re-fetching immediately reflects the updated chapters

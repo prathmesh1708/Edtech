@@ -456,19 +456,6 @@ const EducationalMaterialOrganization = () => {
                       placeholder="NCERT, Solutions, Exam Prep"
                     />
                   </div>
-
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>Visibility</label>
-                    <select 
-                      className={styles.formSelect}
-                      value={formData.visibility}
-                      onChange={(e) => setFormData({ ...formData, visibility: e.target.value })}
-                    >
-                      <option value="Public">Public</option>
-                      <option value="Student Only">Student Only</option>
-                      <option value="Private">Private</option>
-                    </select>
-                  </div>
                 </div>
 
                 {currentItem && (

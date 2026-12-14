@@ -3,7 +3,8 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, BookOpen, ChevronRight, Layers, Sparkles } from 'lucide-react';
 import * as Icons from 'lucide-react';
 import { resolveBoardInfo, CLASSES, SUBJECTS } from '../../../../config/constants';
-import { ROUTES } from '../../../../config/routes';
+import { ROUTES, generateRoute } from '../../../../config/routes';
+import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 import syllabusService from '../../../../models/services/syllabusService';
 import Badge from '../../../components/common/Badge/Badge';
 import useScrollAnimation from '../../../../hooks/useScrollAnimation';
@@ -11,11 +12,29 @@ import useScrollAnimation from '../../../../hooks/useScrollAnimation';
 const SyllabusDetail = () => {
   const { boardId, classId } = useParams();
   const navigate = useNavigate();
+  const { setSelectedBoard, setSelectedStateBoard, setSelectedClass } = useSyllabusState();
   const board = resolveBoardInfo(boardId);
   const cls = CLASSES.find((c) => c.id === parseInt(classId)) || { name: `Class ${classId}`, label: `${classId}th` };
   const gridRef = useScrollAnimation('stagger');
 
   const [subjectsList, setSubjectsList] = useState([]);
+
+  // Offline fallback. Ids follow the server's `curated-<board>-<class>-<index>` scheme so
+  // a card still opens its own subject and class instead of 404ing or, as before,
+  // resolving to Class 10 Mathematics.
+  const buildFallbackSubjects = () => {
+    const nb = String(boardId || 'cbse').replace(/^state-/, '').toLowerCase();
+    const nc = String(classId || '').match(/\d+/)?.[0];
+    return SUBJECTS.slice(0, parseInt(classId, 10) > 10 ? 10 : 6).map((sub, i) => ({
+      id: nc ? `curated-${nb}-${nc}-${i}` : sub.id,
+      name: sub.name,
+      code: `${sub.name.substring(0, 3).toUpperCase()}-${nc || ''}`,
+      description: `Core ${board.name} syllabus for ${sub.name}`,
+      color: sub.color,
+      icon: sub.icon,
+      chaptersCount: 12
+    }));
+  };
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -42,27 +61,11 @@ const SyllabusDetail = () => {
           })));
         } else {
           // Fallback to constants
-          setSubjectsList(SUBJECTS.slice(0, parseInt(classId) > 10 ? 10 : 6).map(s => ({
-            id: s.id,
-            name: s.name,
-            code: `${s.name.substring(0, 3).toUpperCase()}-${classId}`,
-            description: `Core ${board.name} syllabus for ${s.name}`,
-            color: s.color,
-            icon: s.icon,
-            chaptersCount: 12
-          })));
+          setSubjectsList(buildFallbackSubjects());
         }
       } catch (err) {
         console.warn('Could not fetch backend syllabus subjects, using fallback:', err);
-        setSubjectsList(SUBJECTS.slice(0, parseInt(classId) > 10 ? 10 : 6).map(s => ({
-          id: s.id,
-          name: s.name,
-          code: `${s.name.substring(0, 3).toUpperCase()}-${classId}`,
-          description: `Core ${board.name} syllabus for ${s.name}`,
-          color: s.color,
-          icon: s.icon,
-          chaptersCount: 12
-        })));
+        setSubjectsList(buildFallbackSubjects());
       } finally {
         setLoading(false);
       }
@@ -70,6 +73,25 @@ const SyllabusDetail = () => {
 
     fetchBoardSubjects();
   }, [boardId, classId]);
+
+  // The board + class being viewed becomes the active scope. Without this the student
+  // pages fell back to the context default (Class 10) after navigation.
+  useEffect(() => {
+    const n = String(classId || '').match(/\d+/)?.[0];
+    if (n && Number(n) >= 1 && Number(n) <= 12) setSelectedClass(String(Number(n)));
+    if (boardId) {
+      if (String(boardId).startsWith('state-')) {
+        setSelectedBoard('state');
+        setSelectedStateBoard(boardId);
+      } else {
+        setSelectedBoard(String(boardId).toLowerCase());
+      }
+    }
+  }, [boardId, classId, setSelectedBoard, setSelectedStateBoard, setSelectedClass]);
+
+  const openSubject = (subj) => {
+    navigate(generateRoute(ROUTES.SUBJECT_DETAIL, { subjectId: subj.id }));
+  };
 
   return (
     <div style={{ paddingTop: 'var(--space-12)' }}>
@@ -128,7 +150,7 @@ const SyllabusDetail = () => {
                 return (
                   <div 
                     key={subj.id} 
-                    onClick={() => navigate(ROUTES.MY_SYLLABUS)}
+                    onClick={() => openSubject(subj)}
                     style={{ 
                       background: 'var(--color-surface)', 
                       borderRadius: 'var(--radius-xl)', 
