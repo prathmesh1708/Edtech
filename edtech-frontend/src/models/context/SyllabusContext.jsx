@@ -12,13 +12,6 @@ export const useSyllabusState = () => {
   return context;
 };
 
-const DEFAULT_PLANS = [
-  { id: 'PLAN001', name: 'Basic All-Access Pass', targetClass: 'All Classes', targetSubject: 'All Subjects', price: 999, duration: 'Monthly', features: 'Access to Core Syllabus, 10 Mock Tests, Basic Doubt Solving', status: 'Active', subscribers: 2 },
-  { id: 'PLAN002', name: 'Class 10 Math Mastery', targetClass: 'Class 10', targetSubject: 'Mathematics', price: 1499, duration: 'Quarterly', features: 'Access to Class 10 Math Syllabus, Unlimited Mock Tests, 24/7 AI Tutor', status: 'Active', subscribers: 2 },
-  { id: 'PLAN003', name: 'Class 12 Physics Pro', targetClass: 'Class 12', targetSubject: 'Physics', price: 2999, duration: 'Yearly', features: 'Personal Live Mentorship, Dedicated Physics Teacher, Custom Study Kits', status: 'Active', subscribers: 1 },
-  { id: 'PLAN004', name: 'Class 9 Science Special', targetClass: 'Class 9', targetSubject: 'Science', price: 1199, duration: 'Quarterly', features: 'Physics, Chemistry & Biology Modules, Interactive Quizzes, Doubt Support', status: 'Active', subscribers: 3 }
-];
-
 const DEFAULT_PRICING = {
   perSubjectMonthly: 499,
   perSubjectQuarterly: 1299,
@@ -46,7 +39,8 @@ export const SyllabusProvider = ({ children }) => {
     return n && Number(n) >= 1 && Number(n) <= 12 ? String(Number(n)) : null;
   });
   const [subjects, setSubjects] = useState([]);
-  const [plans, setPlans] = useState(DEFAULT_PLANS);
+  const [plans, setPlans] = useState([]);
+  const [plansLoading, setPlansLoading] = useState(true);
   const [selectedPlanId, setSelectedPlanId] = useState(() => {
     return localStorage.getItem('selected_subscription_plan_id') || 'PLAN001';
   });
@@ -168,6 +162,7 @@ export const SyllabusProvider = ({ children }) => {
   }, [selectedBoard, selectedStateBoard, selectedClass]);
 
   const fetchPlans = useCallback(async () => {
+    setPlansLoading(true);
     try {
       const localAdminPlans = localStorage.getItem('admin_subscription_plans');
       if (localAdminPlans) {
@@ -175,11 +170,12 @@ export const SyllabusProvider = ({ children }) => {
         return;
       }
       const res = await subscriptionService.getPlans();
-      if (res.data && Array.isArray(res.data) && res.data.length > 0) {
-        setPlans(res.data);
-      }
+      setPlans(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
-      console.warn('Could not fetch subscription plans:', err);
+      console.error('Could not fetch subscription plans:', err);
+      setPlans([]);
+    } finally {
+      setPlansLoading(false);
     }
   }, []);
 
@@ -384,6 +380,7 @@ export const SyllabusProvider = ({ children }) => {
       subjects: filteredSubjects,
       allSubjects: subjects,
       plans,
+      plansLoading,
       selectedPlanId,
       currentPlan,
       subjectPricing,

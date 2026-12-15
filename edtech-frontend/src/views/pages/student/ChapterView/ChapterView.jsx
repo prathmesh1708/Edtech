@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Circle, X, FileDown, Info, Play, Sparkles } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Circle, FileDown, Sparkles, Play, FileText, X, ExternalLink } from 'lucide-react';
 import { ROUTES } from '../../../../config/routes';
 import AskAIButton from '../../../components/common/AskAIButton/AskAIButton';
 import Card from '../../../components/common/Card/Card';
 import Badge from '../../../components/common/Badge/Badge';
 import { downloadPDF } from '../../../../utils/pdfGenerator';
+import { normalizeResources, toEmbedUrl, isSafeUrl } from '../../../../utils/resourceUtils';
 import syllabusManagementService from '../../../../models/services/syllabusManagementService';
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 
@@ -29,6 +30,29 @@ const s = {
     borderBottom: '1px solid var(--color-border-light)',
     cursor: 'pointer'
   },
+  resourceChip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    padding: '4px 10px',
+    borderRadius: 'var(--radius-full, 999px)',
+    border: '1px solid var(--color-border)',
+    background: 'var(--color-surface)',
+    fontSize: 'var(--text-xs)',
+    fontWeight: '600',
+    cursor: 'pointer',
+    maxWidth: '100%'
+  },
+  playerOverlay: {
+    position: 'fixed',
+    inset: 0,
+    background: 'rgba(15, 23, 42, 0.78)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 'var(--space-4)',
+    zIndex: 1200
+  },
   sidebarCard: {
     background: 'var(--color-surface)',
     border: '1px solid var(--color-border-light)',
@@ -51,40 +75,56 @@ const s = {
     cursor: 'pointer',
     transition: 'all 0.2s',
     marginBottom: 'var(--space-3)'
-  },
-  modalOverlay: {
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.8)',
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 9999,
-    padding: 'var(--space-4)',
-    backdropFilter: 'blur(8px)'
-  },
-  modalContent: {
-    background: 'var(--color-surface)',
-    borderRadius: 'var(--radius-2xl)',
-    width: '100%',
-    maxWidth: '720px',
-    boxShadow: 'var(--shadow-2xl)',
-    overflow: 'hidden',
-    display: 'flex',
-    flexDirection: 'column',
-    position: 'relative'
   }
 };
 
-const DEFAULT_TOPICS = [
-  { id: 't-1', name: 'Core Concepts & Fundamentals Overview', completed: true },
-  { id: 't-2', name: 'Step-by-Step Solved Exemplars', completed: true },
-  { id: 't-3', name: 'Important Theorems & Formulas', completed: false },
-  { id: 't-4', name: 'Board Revision Questions & Practice Sheet', completed: false },
-];
+/**
+ * One attachment on a topic or on the chapter. Videos open in an inline player
+ * when the link is embeddable (YouTube/Vimeo); everything else, including PDFs
+ * and non-embeddable video links, opens in a new tab.
+ */
+const ResourceChip = ({ resource, onPlay }) => {
+  const isVideo = resource.type === 'video';
+  const accent = isVideo ? '#7C5CFC' : 'var(--color-accent)';
+
+  const handleClick = (e) => {
+    e.stopPropagation();
+    if (!isSafeUrl(resource.url)) return;
+    if (isVideo && toEmbedUrl(resource.url)) {
+      onPlay(resource);
+      return;
+    }
+    window.open(resource.url, '_blank', 'noopener,noreferrer');
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      style={{ ...s.resourceChip, color: accent, borderColor: accent }}
+      title={resource.title}
+      aria-label={`${isVideo ? 'Play video' : 'Open PDF'}: ${resource.title}`}
+    >
+      {isVideo ? <Play size={12} /> : <FileText size={12} />}
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '180px' }}>
+        {resource.title}
+      </span>
+      {resource.duration && (
+        <span style={{ color: 'var(--color-text-tertiary)', fontWeight: '500' }}>{resource.duration}</span>
+      )}
+    </button>
+  );
+};
+
+const SkeletonLine = ({ width = '100%', height = 14 }) => (
+  <div style={{
+    width,
+    height,
+    borderRadius: '6px',
+    background: 'var(--color-bg-alt, #eef1f5)',
+    animation: 'skeleton-pulse 1.4s ease-in-out infinite'
+  }} />
+);
 
 const ChapterView = () => {
   const { chapterId } = useParams();
@@ -93,12 +133,11 @@ const ChapterView = () => {
   const { userSubscriptionStatus } = useSyllabusState();
   const [chapter, setChapter] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [topics, setTopics] = useState(DEFAULT_TOPICS);
+  const [topics, setTopics] = useState([]);
+  const [chapterResources, setChapterResources] = useState([]);
+  const [activeVideo, setActiveVideo] = useState(null);
 
-  // Download & Video states
   const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState(0);
-  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
 
   useEffect(() => {
     if (userSubscriptionStatus !== 'ACTIVE') {
@@ -114,13 +153,13 @@ const ChapterView = () => {
           const res = await syllabusManagementService.getChapterById(chapterId);
           if (res.data) {
             setChapter(res.data);
-            if (res.data.topics && res.data.topics.length > 0) {
-              setTopics(res.data.topics.map((t, idx) => ({
-                id: t.id || t._id || `t-${idx}`,
-                name: t.name || t.title || `Topic ${idx + 1}`,
-                completed: !!t.completed
-              })));
-            }
+            setTopics((res.data.topics || []).map((t, idx) => ({
+              id: t.id || t._id || `t-${idx}`,
+              name: t.name || t.title || `Topic ${idx + 1}`,
+              completed: !!t.completed,
+              resources: normalizeResources(t.resources)
+            })));
+            setChapterResources(normalizeResources(res.data.resources));
           }
         }
       } catch (err) {
@@ -141,34 +180,21 @@ const ChapterView = () => {
   const activeDesc = chapter?.description || 'Explore core concepts, step-by-step solved examples, and practice sheets.';
   const activeSubject = chapter?.subject || location.state?.subjectName || 'General Syllabus';
 
-  // Trigger simulated file download with progress
   const startDownload = () => {
-    if (isDownloading) return;
+    if (isDownloading || loading) return;
     setIsDownloading(true);
-    setDownloadProgress(0);
-
-    const interval = setInterval(() => {
-      setDownloadProgress(prev => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          setTimeout(() => {
-            setIsDownloading(false);
-            setDownloadProgress(0);
-
-            downloadPDF(
-              activeTitle.replace(/[^a-zA-Z0-9]/g, '_'),
-              activeTitle,
-              activeSubject,
-              chapter?.classId || 'CBSE Board',
-              activeDesc,
-              topics.map(t => ({ title: t.name, content: 'Detailed formula explanations and verified step-by-step NCERT solutions.' }))
-            );
-          }, 600);
-          return 100;
-        }
-        return prev + 25;
-      });
-    }, 100);
+    try {
+      downloadPDF(
+        activeTitle.replace(/[^a-zA-Z0-9]/g, '_'),
+        activeTitle,
+        activeSubject,
+        chapter?.classId || '',
+        activeDesc,
+        topics.map(t => ({ title: t.name, content: '' }))
+      );
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   return (
@@ -178,15 +204,25 @@ const ChapterView = () => {
       </Link>
 
       <div style={s.header}>
-        <Badge variant="primary" style={{ marginBottom: 'var(--space-2)' }}>
-          {chapter?.chapterNumber ? `Chapter ${chapter.chapterNumber}` : 'Official Notes'}
-        </Badge>
-        <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: '800', fontFamily: 'var(--font-heading)', marginBottom: 'var(--space-2)' }}>
-          {loading ? 'Loading Chapter...' : activeTitle}
-        </h2>
-        <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>
-          {activeDesc}
-        </p>
+        {loading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <SkeletonLine width="110px" height={22} />
+            <SkeletonLine width="55%" height={28} />
+            <SkeletonLine width="35%" />
+          </div>
+        ) : (
+          <>
+            <Badge variant="primary" style={{ marginBottom: 'var(--space-2)' }}>
+              {chapter?.chapterNumber ? `Chapter ${chapter.chapterNumber}` : 'Official Notes'}
+            </Badge>
+            <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: '800', fontFamily: 'var(--font-heading)', marginBottom: 'var(--space-2)' }}>
+              {activeTitle}
+            </h2>
+            <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>
+              {activeDesc}
+            </p>
+          </>
+        )}
         {!loading && (
           <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', marginTop: 'var(--space-3)' }}>
             <AskAIButton subject={activeSubject} context={{ chapterId, chapterName: activeTitle }}>
@@ -206,46 +242,70 @@ const ChapterView = () => {
             <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700' }}>Topic-wise Learning Flow</h3>
           </div>
           <div>
-            {topics.map((topic, index) => (
+            {loading && [0, 1, 2, 3].map((i) => (
+              <div key={`sk-${i}`} style={{ ...s.topicRow, cursor: 'default' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', width: '100%' }}>
+                  <SkeletonLine width="20px" height={20} />
+                  <SkeletonLine width={`${55 + i * 7}%`} />
+                </div>
+              </div>
+            ))}
+            {!loading && topics.length === 0 && (
+              <div style={{ padding: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+                No topics have been added to this chapter yet.
+              </div>
+            )}
+            {!loading && topics.map((topic, index) => (
               <div
                 key={topic.id}
-                style={s.topicRow}
+                style={{ ...s.topicRow, alignItems: 'flex-start', flexDirection: 'column', gap: 'var(--space-2)' }}
                 onClick={() => toggleTopic(topic.id)}
                 className="subject-card-hover"
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                  {topic.completed ? (
-                    <CheckCircle2 size={20} color="var(--color-success)" />
-                  ) : (
-                    <Circle size={20} color="var(--color-text-tertiary)" />
-                  )}
-                  <span style={{
-                    fontSize: 'var(--text-sm)',
-                    fontWeight: '500',
-                    color: topic.completed ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)',
-                    textDecoration: topic.completed ? 'line-through' : 'none'
-                  }}>
-                    {index + 1}. {topic.name}
-                  </span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 'var(--space-3)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                    {topic.completed ? (
+                      <CheckCircle2 size={20} color="var(--color-success)" />
+                    ) : (
+                      <Circle size={20} color="var(--color-text-tertiary)" />
+                    )}
+                    <span style={{
+                      fontSize: 'var(--text-sm)',
+                      fontWeight: '500',
+                      color: topic.completed ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)',
+                      textDecoration: topic.completed ? 'line-through' : 'none'
+                    }}>
+                      {index + 1}. {topic.name}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(ROUTES.AI_CHAT, {
+                        state: {
+                          subject: activeSubject,
+                          context: { chapterId, chapterName: activeTitle, topic: topic.name },
+                          prefill: `Explain "${topic.name}" step by step`,
+                        },
+                      });
+                    }}
+                    title={`Ask AI about ${topic.name}`}
+                    aria-label={`Ask AI about ${topic.name}`}
+                    style={{ display: 'flex', alignItems: 'center', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-accent)', padding: '4px' }}
+                  >
+                    <Sparkles size={16} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(ROUTES.AI_CHAT, {
-                      state: {
-                        subject: activeSubject,
-                        context: { chapterId, chapterName: activeTitle, topic: topic.name },
-                        prefill: `Explain "${topic.name}" step by step`,
-                      },
-                    });
-                  }}
-                  title={`Ask AI about ${topic.name}`}
-                  aria-label={`Ask AI about ${topic.name}`}
-                  style={{ display: 'flex', alignItems: 'center', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-accent)', padding: '4px' }}
-                >
-                  <Sparkles size={16} />
-                </button>
+
+                {/* Study material attached to this topic */}
+                {topic.resources.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', paddingLeft: '36px' }}>
+                    {topic.resources.map((r) => (
+                      <ResourceChip key={r.id} resource={r} onPlay={setActiveVideo} />
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -253,69 +313,76 @@ const ChapterView = () => {
 
         {/* Right Side: Chapter Study Resources */}
         <div>
+          {chapterResources.length > 0 && (
+            <div style={s.sidebarCard}>
+              <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>Chapter Resources</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
+                {chapterResources.map((r) => (
+                  <ResourceChip key={r.id} resource={r} onPlay={setActiveVideo} />
+                ))}
+              </div>
+            </div>
+          )}
+
           <div style={s.sidebarCard}>
             <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>Downloadable Resources</h3>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <button 
-                style={s.resourceBtn} 
-                className="subject-card-hover" 
-                onClick={startDownload}
-                disabled={isDownloading}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <FileDown size={16} color="var(--color-accent)" />
-                  <span>{isDownloading ? `Downloading (${downloadProgress}%)...` : 'Chapter Notes (PDF)'}</span>
-                </div>
-                <Badge variant={isDownloading ? "warning" : "success"} size="sm">
-                  {isDownloading ? `${downloadProgress}%` : 'Available'}
-                </Badge>
-              </button>
-
-              {isDownloading && (
-                <div style={{ width: '100%', background: 'var(--color-bg-alt)', height: '6px', borderRadius: '3px', overflow: 'hidden', marginBottom: 'var(--space-2)' }}>
-                  <div style={{ width: `${downloadProgress}%`, background: 'var(--color-accent)', height: '100%', transition: 'width 0.15s ease-out' }} />
-                </div>
-              )}
-
-              <button 
-                style={s.resourceBtn} 
-                className="subject-card-hover" 
-                onClick={() => setIsPlayingVideo(true)}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Play size={16} color="var(--color-warning)" />
-                  <span>Video Walkthrough</span>
-                </div>
-                <Badge variant="primary" size="sm">12 Mins</Badge>
-              </button>
-            </div>
+            <button
+              style={s.resourceBtn}
+              className="subject-card-hover"
+              onClick={startDownload}
+              disabled={isDownloading || loading}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <FileDown size={16} color="var(--color-accent)" />
+                <span>{isDownloading ? 'Preparing PDF...' : 'Chapter Notes (PDF)'}</span>
+              </div>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Video Modal Player */}
-      {isPlayingVideo && (
-        <div style={s.modalOverlay} onClick={() => setIsPlayingVideo(false)}>
-          <div style={s.modalContent} onClick={(e) => e.stopPropagation()}>
-            <div style={{ padding: 'var(--space-4) var(--space-6)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--color-border-light)' }}>
-              <h4 style={{ fontSize: 'var(--text-base)', fontWeight: '700', margin: 0 }}>{activeTitle} — Video Lesson Walkthrough</h4>
-              <button onClick={() => setIsPlayingVideo(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-secondary)' }}>
-                <X size={20} />
-              </button>
+      {activeVideo && (
+        <div
+          style={s.playerOverlay}
+          onClick={() => setActiveVideo(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeVideo.title}
+        >
+          <div
+            style={{ width: 'min(900px, 100%)', background: 'var(--color-surface)', borderRadius: 'var(--radius-xl)', overflow: 'hidden' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-3)', padding: 'var(--space-4)' }}>
+              <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700' }}>{activeVideo.title}</h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                <a
+                  href={activeVideo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open in a new tab"
+                  style={{ display: 'flex', color: 'var(--color-text-secondary)' }}
+                >
+                  <ExternalLink size={16} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setActiveVideo(null)}
+                  aria-label="Close video"
+                  style={{ display: 'flex', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-secondary)' }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
-            <div style={{ width: '100%', height: '380px', background: '#000' }}>
-              <video 
-                src="https://www.w3schools.com/html/mov_bbb.mp4" 
-                controls 
-                autoPlay 
-                style={{ width: '100%', height: '100%' }} 
+            <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%', background: '#000' }}>
+              <iframe
+                src={toEmbedUrl(activeVideo.url)}
+                title={activeVideo.title}
+                allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' }}
               />
-            </div>
-            <div style={{ padding: 'var(--space-4) var(--space-6)', background: 'var(--color-bg)' }}>
-              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Info size={14} /> Instructor: <b>Prof. Rajesh Sharma</b> • Verified Study Material
-              </span>
             </div>
           </div>
         </div>

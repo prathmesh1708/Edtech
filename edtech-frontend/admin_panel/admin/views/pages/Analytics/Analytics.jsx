@@ -28,64 +28,13 @@ const Analytics = () => {
   const [loading, setLoading] = useState(true);
   
   const [analyticsData, setAnalyticsData] = useState({
-    kpis: {
-      totalActiveLearners: '18,540',
-      avgStudyTime: '2h 45m',
-      quizCompletionRate: '88.4%',
-      monthlyRevenue: '$42,850',
-    },
-    userGrowthData: [
-      { date: 'Jul 01', activeUsers: 8400, newSignups: 420 },
-      { date: 'Jul 05', activeUsers: 9800, newSignups: 510 },
-      { date: 'Jul 09', activeUsers: 11200, newSignups: 680 },
-      { date: 'Jul 13', activeUsers: 12900, newSignups: 740 },
-      { date: 'Jul 17', activeUsers: 14500, newSignups: 890 },
-      { date: 'Jul 21', activeUsers: 16800, newSignups: 1020 },
-      { date: 'Jul 23', activeUsers: 18540, newSignups: 1150 },
-    ],
-    revenueData: [
-      { month: 'Jan', freeUsers: 4500, basicPlan: 12000, proPlan: 18000, arpu: 12.4 },
-      { month: 'Feb', freeUsers: 5100, basicPlan: 13500, proPlan: 21000, arpu: 13.8 },
-      { month: 'Mar', freeUsers: 5800, basicPlan: 15000, proPlan: 24500, arpu: 14.5 },
-      { month: 'Apr', freeUsers: 6400, basicPlan: 16800, proPlan: 28000, arpu: 15.2 },
-      { month: 'May', freeUsers: 7200, basicPlan: 18200, proPlan: 32400, arpu: 16.0 },
-      { month: 'Jun', freeUsers: 8100, basicPlan: 19500, proPlan: 37800, arpu: 17.1 },
-      { month: 'Jul', freeUsers: 9200, basicPlan: 21000, proPlan: 42850, arpu: 18.5 },
-    ],
-    subjectData: [
-      { name: 'Mathematics', hours: 4250, value: 38, color: '#1A73E8' },
-      { name: 'Science & Physics', hours: 3100, value: 28, color: '#22C55E' },
-      { name: 'English Literature', hours: 1980, value: 18, color: '#F59E0B' },
-      { name: 'Social Studies', hours: 1120, value: 10, color: '#8B5CF6' },
-      { name: 'Computer Science', hours: 670, value: 6, color: '#EC4899' },
-    ],
-    gradeData: [
-      { grade: 'Class 6', students: 1840 },
-      { grade: 'Class 7', students: 2120 },
-      { grade: 'Class 8', students: 2950 },
-      { grade: 'Class 9', students: 3840 },
-      { grade: 'Class 10', students: 4620 },
-      { grade: 'Class 11', students: 1890 },
-      { grade: 'Class 12', students: 1280 },
-    ],
-    peakHoursData: [
-      { hour: '06:00', users: 450 },
-      { hour: '08:00', users: 1200 },
-      { hour: '10:00', users: 2400 },
-      { hour: '12:00', users: 1950 },
-      { hour: '14:00', users: 2800 },
-      { hour: '16:00', users: 4900 },
-      { hour: '18:00', users: 6800 },
-      { hour: '20:00', users: 7450 },
-      { hour: '22:00', users: 3800 },
-    ],
-    topCourses: [
-      { id: 1, title: 'CBSE Class 10 Science Mastery', students: 4280, completion: 92, avgScore: '88%' },
-      { id: 2, title: 'Class 9 Advanced Mathematics', students: 3950, completion: 86, avgScore: '84%' },
-      { id: 3, title: 'ICSE Class 10 Physics & Chemistry', students: 3120, completion: 89, avgScore: '86%' },
-      { id: 4, title: 'Class 8 Foundation Grammar & Essay', students: 2840, completion: 95, avgScore: '91%' },
-      { id: 5, title: 'Class 10 Board Mock Prep Series', students: 2410, completion: 78, avgScore: '81%' },
-    ],
+    kpis: null,
+    userGrowthData: [],
+    revenueData: [],
+    subjectData: [],
+    gradeData: [],
+    peakHoursData: [],
+    topCourses: [],
   });
 
   useEffect(() => {
@@ -97,10 +46,18 @@ const Analytics = () => {
       setLoading(true);
       const res = await analyticsService.getAnalyticsData({ timeRange, board: boardFilter });
       if (res.data && res.data.success) {
-        setAnalyticsData(res.data);
+        setAnalyticsData({
+          kpis: res.data.kpis || null,
+          userGrowthData: res.data.userGrowthData || [],
+          revenueData: res.data.revenueData || [],
+          subjectData: res.data.subjectData || [],
+          gradeData: res.data.gradeData || [],
+          peakHoursData: res.data.peakHoursData || [],
+          topCourses: res.data.topCourses || [],
+        });
       }
     } catch (error) {
-      console.warn('Could not fetch backend analytics, using baseline trends:', error.message);
+      console.error('Could not fetch backend analytics:', error.message);
     } finally {
       setLoading(false);
     }
@@ -261,11 +218,12 @@ const Analytics = () => {
               <Users size={20} className={styles.blueIcon} />
             </div>
           </div>
-          <div className={styles.kpiValue}>{kpis.totalActiveLearners}</div>
+          {loading ? (
+            <div className={styles.skeletonValue} />
+          ) : (
+            <div className={styles.kpiValue}>{kpis?.totalActiveLearners ?? '—'}</div>
+          )}
           <div className={styles.kpiTrend}>
-            <span className={styles.positiveTrend}>
-              <ArrowUpRight size={16} /> +14.2%
-            </span>
             <span className={styles.trendPeriod}>vs previous month</span>
           </div>
         </div>
@@ -277,11 +235,12 @@ const Analytics = () => {
               <Clock size={20} className={styles.greenIcon} />
             </div>
           </div>
-          <div className={styles.kpiValue}>{kpis.avgStudyTime}</div>
+          {loading ? (
+            <div className={styles.skeletonValue} />
+          ) : (
+            <div className={styles.kpiValue}>{kpis?.avgStudyTime ?? '—'}</div>
+          )}
           <div className={styles.kpiTrend}>
-            <span className={styles.positiveTrend}>
-              <ArrowUpRight size={16} /> +8.6%
-            </span>
             <span className={styles.trendPeriod}>per student daily</span>
           </div>
         </div>
@@ -293,11 +252,12 @@ const Analytics = () => {
               <Award size={20} className={styles.amberIcon} />
             </div>
           </div>
-          <div className={styles.kpiValue}>{kpis.quizCompletionRate}</div>
+          {loading ? (
+            <div className={styles.skeletonValue} />
+          ) : (
+            <div className={styles.kpiValue}>{kpis?.quizCompletionRate ?? '—'}</div>
+          )}
           <div className={styles.kpiTrend}>
-            <span className={styles.positiveTrend}>
-              <ArrowUpRight size={16} /> +3.1%
-            </span>
             <span className={styles.trendPeriod}>completion accuracy</span>
           </div>
         </div>
@@ -309,11 +269,12 @@ const Analytics = () => {
               <DollarSign size={20} className={styles.purpleIcon} />
             </div>
           </div>
-          <div className={styles.kpiValue}>{kpis.monthlyRevenue}</div>
+          {loading ? (
+            <div className={styles.skeletonValue} />
+          ) : (
+            <div className={styles.kpiValue}>{kpis?.monthlyRevenue ?? '—'}</div>
+          )}
           <div className={styles.kpiTrend}>
-            <span className={styles.positiveTrend}>
-              <ArrowUpRight size={16} /> +18.5%
-            </span>
             <span className={styles.trendPeriod}>m-o-m growth</span>
           </div>
         </div>
@@ -335,6 +296,11 @@ const Analytics = () => {
           </div>
 
           <div className={styles.chartWrapper}>
+            {loading ? (
+              <div className={styles.skeletonBlock} style={{ height: 300 }} />
+            ) : userGrowthData.length === 0 ? (
+              <div className={styles.emptyState} style={{ height: 300 }}>No analytics data available yet.</div>
+            ) : (
             <ResponsiveContainer width="100%" height={300}>
               <AreaChart data={userGrowthData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }}>
                 <defs>
@@ -357,6 +323,7 @@ const Analytics = () => {
                 <Area type="monotone" dataKey="newSignups" stroke="#22C55E" strokeWidth={3} fillOpacity={1} fill="url(#newGradient)" name="New Signups" />
               </AreaChart>
             </ResponsiveContainer>
+            )}
           </div>
         </div>
 
@@ -370,6 +337,12 @@ const Analytics = () => {
           </div>
 
           <div className={styles.pieContainer}>
+            {loading ? (
+              <div className={styles.skeletonBlock} style={{ height: 220 }} />
+            ) : subjectData.length === 0 ? (
+              <div className={styles.emptyState} style={{ height: 220 }}>No subject data available yet.</div>
+            ) : (
+            <>
             <ResponsiveContainer width="100%" height={220}>
               <PieChart>
                 <Pie
@@ -397,10 +370,12 @@ const Analytics = () => {
                 <div key={idx} className={styles.pieLegendItem}>
                   <div className={styles.legendColorBox} style={{ backgroundColor: item.color || '#38BDF8' }}></div>
                   <span className={styles.legendLabel}>{item.name}</span>
-                  <span className={styles.legendValue}>{item.value}% ({item.hours} hrs)</span>
+                  <span className={styles.legendValue}>{item.value}%{item.hours != null ? ` (${item.hours} hrs)` : ''}</span>
                 </div>
               ))}
             </div>
+            </>
+            )}
           </div>
         </div>
       </div>

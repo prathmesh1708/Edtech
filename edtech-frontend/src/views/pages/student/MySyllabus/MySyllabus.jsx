@@ -30,6 +30,7 @@ const MySyllabus = () => {
     subjects,
     allSubjects,
     plans,
+    plansLoading,
     currentPlan,
     loading,
     selectedBoard,
@@ -357,8 +358,19 @@ const MySyllabus = () => {
           <span className={styles.sectionSubtitle}>Click to pay & activate plan via Razorpay</span>
         </div>
 
+        {plansLoading && (
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+            Loading subscription plans...
+          </p>
+        )}
+        {!plansLoading && (!plans || plans.length === 0) && (
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+            No subscription plans are available right now.
+          </p>
+        )}
+
         <div className={styles.planGrid}>
-          {plans && plans.map((plan) => {
+          {!plansLoading && plans && plans.map((plan) => {
             const planId = plan._id || plan.id;
             const isSelected = selectedPlanId === planId && userSubscriptionStatus === 'ACTIVE';
             const durationLower = (plan.duration || 'Monthly').toLowerCase();

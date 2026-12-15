@@ -187,7 +187,7 @@ const Profile = () => {
               <select 
                 name="role"
                 className={styles.formSelect}
-                value={profile.role}
+                value={profile.role || 'Super Admin'}
                 onChange={handleInputChange}
               >
                 <option value="Super Admin">Super Admin</option>

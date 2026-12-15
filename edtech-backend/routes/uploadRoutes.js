@@ -1,0 +1,86 @@
+import express from 'express';
+import multer from 'multer';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { adminOnly } from '../middleware/authMiddleware.js';
+
+const router = express.Router();
+
+/**
+ * Local disk storage for chapter/topic study material.
+ *
+ * Files land in <backend>/uploads and are served read-only by server.js at
+ * /uploads/<name>. Names are randomised, so an upload can never overwrite an
+ * earlier one or escape the folder through a crafted filename.
+ */
+export const UPLOAD_DIR = path.join(process.cwd(), 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const ALLOWED = {
+  pdf: ['application/pdf'],
+  video: ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-matroska']
+};
+
+const EXT = {
+  'application/pdf': '.pdf',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/ogg': '.ogv',
+  'video/quicktime': '.mov',
+  'video/x-matroska': '.mkv'
+};
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+  filename: (req, file, cb) => {
+    const ext = EXT[file.mimetype] || path.extname(file.originalname).toLowerCase().slice(0, 8);
+    cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`);
+  }
+});
+
+// `kind` arrives as a form field; multer parses fields in order, so read it from
+// req.body only as a hint and fall back to accepting any allowed type.
+const fileFilter = (req, file, cb) => {
+  const kind = String(req.body?.kind || '').toLowerCase();
+  const allowed = ALLOWED[kind] || [...ALLOWED.pdf, ...ALLOWED.video];
+  if (allowed.includes(file.mimetype)) return cb(null, true);
+  cb(new Error(`Unsupported file type: ${file.mimetype}`));
+};
+
+const upload = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: Number(process.env.MAX_UPLOAD_MB || 200) * 1024 * 1024, files: 1 }
+});
+
+/** Absolute URL for the stored file, so the student app can load it cross-origin. */
+const publicUrl = (req, filename) => {
+  const base = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  return `${base}/uploads/${filename}`;
+};
+
+// POST /api/uploads — multipart field `file`, optional field `kind` ('pdf' | 'video')
+router.post('/', ...adminOnly, (req, res) => {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      const tooBig = err.code === 'LIMIT_FILE_SIZE';
+      return res.status(tooBig ? 413 : 400).json({
+        message: tooBig
+          ? `File is too large (max ${process.env.MAX_UPLOAD_MB || 200} MB).`
+          : err.message || 'Upload failed.'
+      });
+    }
+    if (!req.file) return res.status(400).json({ message: 'No file received.' });
+
+    const type = req.file.mimetype === 'application/pdf' ? 'pdf' : 'video';
+    res.status(201).json({
+      url: publicUrl(req, req.file.filename),
+      type,
+      filename: req.file.originalname,
+      size: req.file.size
+    });
+  });
+});
+
+export default router;

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, Edit2, BookOpen, Layers, X, Check, Search, RefreshCw, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Plus, Trash2, Edit2, BookOpen, Layers, X, Check, Search, RefreshCw, AlertCircle, Video, FileText, Paperclip, Upload, Loader } from 'lucide-react';
 import { BOARDS, STATE_BOARDS, CLASSES } from '../../../../config/constants';
 import syllabusService from '../../../../models/services/syllabusService';
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
@@ -7,6 +7,8 @@ import { useToast } from '../../../../views/components/common/Toast/Toast';
 import Card from '../../../components/common/Card/Card';
 import Button from '../../../components/common/Button/Button';
 import Badge from '../../../components/common/Badge/Badge';
+import { normalizeResources, cleanResourcesForSave, detectProvider, toEmbedUrl } from '../../../../utils/resourceUtils';
+import { uploadResourceFile, UPLOAD_ACCEPT, MAX_UPLOAD_MB } from '../../../../models/services/uploadService';
 
 const COLOR_OPTIONS = [
   '#4F6EF7', '#22C55E', '#F59E0B', '#EF4444', '#7C5CFC', '#3B82F6', '#10B981', '#EC4899', '#6366F1', '#14B8A6'
@@ -101,6 +103,204 @@ const s = {
   }
 };
 
+/**
+ * Attach videos and PDFs to a chapter or to a single topic.
+ *
+ * Both levels use the same `resources[]` shape, so this one editor is rendered
+ * twice: once under the chapter description for material that belongs to no
+ * single topic (syllabus PDF, one-shot lecture), and once under each topic for
+ * the material a student actually studies that topic from.
+ */
+const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = false, onError }) => {
+  const label = compact ? 'Attach to topic' : 'Chapter resources';
+  // rowIndex -> upload percent, so each row can show its own progress.
+  const [uploading, setUploading] = useState({});
+  const fileInputRef = useRef(null);
+  // The row a freshly opened file picker belongs to, plus whether that row was
+  // created only for this upload (so a cancelled pick does not leave an empty row).
+  const pendingRef = useRef(null);
+
+  const openPicker = (rowIndex, type, createdForUpload = false) => {
+    pendingRef.current = { rowIndex, type, createdForUpload };
+    const input = fileInputRef.current;
+    if (!input) return;
+    input.value = '';
+    input.accept = UPLOAD_ACCEPT[type] || '';
+    input.click();
+  };
+
+  const handleFilePicked = async (e) => {
+    const file = e.target.files?.[0];
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (!file || !pending) return;
+
+    const { rowIndex, type, createdForUpload } = pending;
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      onError?.(`${file.name} is larger than ${MAX_UPLOAD_MB} MB.`);
+      if (createdForUpload) onRemove(rowIndex);
+      return;
+    }
+
+    setUploading((u) => ({ ...u, [rowIndex]: 0 }));
+    try {
+      const res = await uploadResourceFile(file, type, (percent) =>
+        setUploading((u) => ({ ...u, [rowIndex]: percent })));
+      onChange(rowIndex, 'url', res.url);
+      // Give the row a usable title straight away; the admin can still rename it.
+      if (!resources[rowIndex]?.title) {
+        onChange(rowIndex, 'title', file.name.replace(/\.[^.]+$/, ''));
+      }
+    } catch (err) {
+      onError?.(err?.response?.data?.message || err?.message || 'Upload failed.');
+      if (createdForUpload) onRemove(rowIndex);
+    } finally {
+      setUploading((u) => {
+        const next = { ...u };
+        delete next[rowIndex];
+        return next;
+      });
+    }
+  };
+
+  /** Add an empty row of `type`, then immediately ask for a file for it. */
+  const addAndUpload = (type) => {
+    const rowIndex = resources.length;
+    onAdd(type);
+    // Let the new row render before the picker's result is applied to it.
+    setTimeout(() => openPicker(rowIndex, type, true), 0);
+  };
+
+  return (
+    <div style={{ marginTop: compact ? '4px' : '8px' }}>
+      {resources.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '6px' }}>
+          {resources.map((r, rIdx) => {
+            const isVideo = r.type === 'video';
+            // An un-embeddable video link still plays — the student view opens it
+            // in a new tab — but the admin should know it will not play inline.
+            const notEmbeddable = isVideo && r.url && !toEmbedUrl(r.url);
+            return (
+              <div key={rIdx} style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span
+                  title={isVideo ? 'Video lecture' : 'PDF'}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '4px',
+                    padding: '3px 7px', borderRadius: '6px', fontSize: '10px', fontWeight: '700',
+                    background: isVideo ? 'rgba(124,92,252,0.12)' : 'rgba(79,110,247,0.12)',
+                    color: isVideo ? '#7C5CFC' : '#4F6EF7', whiteSpace: 'nowrap'
+                  }}
+                >
+                  {isVideo ? <Video size={11} /> : <FileText size={11} />}
+                  {isVideo ? 'VIDEO' : 'PDF'}
+                </span>
+                <input
+                  type="text"
+                  placeholder={isVideo ? 'Lecture title' : 'PDF title'}
+                  value={r.title}
+                  onChange={(e) => onChange(rIdx, 'title', e.target.value)}
+                  style={{ ...s.input, padding: '4px 8px', fontSize: '11px', flex: '1 1 130px', minWidth: '110px' }}
+                />
+                <input
+                  type="url"
+                  placeholder={isVideo ? 'YouTube / Vimeo link' : 'PDF link (https://...)'}
+                  value={r.url}
+                  onChange={(e) => onChange(rIdx, 'url', e.target.value)}
+                  style={{
+                    ...s.input, padding: '4px 8px', fontSize: '11px', flex: '2 1 200px', minWidth: '150px',
+                    borderColor: notEmbeddable ? '#F59E0B' : undefined
+                  }}
+                  title={notEmbeddable ? 'Not a YouTube/Vimeo link — it will open in a new tab instead of playing inline.' : ''}
+                />
+                <input
+                  type="text"
+                  placeholder={isVideo ? '12:30' : '8 pages'}
+                  value={r.duration}
+                  onChange={(e) => onChange(rIdx, 'duration', e.target.value)}
+                  style={{ ...s.input, padding: '4px 8px', fontSize: '11px', width: '70px' }}
+                />
+                {uploading[rIdx] === undefined ? (
+                  <button
+                    type="button"
+                    onClick={() => openPicker(rIdx, isVideo ? 'video' : 'pdf')}
+                    title={isVideo ? `Upload a video file (max ${MAX_UPLOAD_MB} MB)` : `Upload a PDF file (max ${MAX_UPLOAD_MB} MB)`}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '10px', fontWeight: '600',
+                      padding: '4px 8px', borderRadius: '6px', cursor: 'pointer', whiteSpace: 'nowrap',
+                      border: '1px solid var(--color-border-light)', background: 'var(--color-bg-secondary, #F7F8FC)',
+                      color: isVideo ? '#7C5CFC' : '#4F6EF7'
+                    }}
+                  >
+                    <Upload size={11} /> Upload
+                  </button>
+                ) : (
+                  <span style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10px',
+                    fontWeight: '600', color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap'
+                  }}>
+                    <Loader size={11} className="spin" /> {uploading[rIdx]}%
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onRemove(rIdx)}
+                  disabled={uploading[rIdx] !== undefined}
+                  aria-label="Remove resource"
+                  style={{ background: 'none', border: 'none', color: '#999', cursor: 'pointer' }}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+          <Paperclip size={10} /> {label}:
+        </span>
+        <button
+          type="button"
+          onClick={() => onAdd('video')}
+          style={{ fontSize: '11px', color: '#7C5CFC', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+        >
+          <Video size={12} /> Video
+        </button>
+        <button
+          type="button"
+          onClick={() => onAdd('pdf')}
+          style={{ fontSize: '11px', color: '#4F6EF7', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+        >
+          <FileText size={12} /> PDF
+        </button>
+        <span style={{ color: 'var(--color-border-light)' }}>|</span>
+        <button
+          type="button"
+          onClick={() => addAndUpload('pdf')}
+          title={`Upload a PDF from this computer (max ${MAX_UPLOAD_MB} MB)`}
+          style={{ fontSize: '11px', color: '#4F6EF7', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+        >
+          <Upload size={12} /> Upload PDF
+        </button>
+        <button
+          type="button"
+          onClick={() => addAndUpload('video')}
+          title={`Upload a video from this computer (max ${MAX_UPLOAD_MB} MB)`}
+          style={{ fontSize: '11px', color: '#7C5CFC', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+        >
+          <Upload size={12} /> Upload Video
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          onChange={handleFilePicked}
+          style={{ display: 'none' }}
+        />
+      </div>
+    </div>
+  );
+};
+
 const SyllabusManagement = () => {
   const { selectedBoard, setSelectedBoard, selectedClass, setSelectedClass, refreshSubjects } = useSyllabusState();
   const [syllabusList, setSyllabusList] = useState([]);
@@ -156,7 +356,7 @@ const SyllabusManagement = () => {
       color: '#4F6EF7',
       status: 'Published',
       chapters: [
-        { title: 'Chapter 1: Overview & Intro', description: 'Basic fundamentals and core topics', progress: 0, topics: [{ name: 'Topic 1.1' }] }
+        { title: 'Chapter 1: Overview & Intro', description: 'Basic fundamentals and core topics', progress: 0, resources: [], topics: [{ name: 'Topic 1.1', resources: [] }] }
       ]
     });
     setIsModalOpen(true);
@@ -176,8 +376,13 @@ const SyllabusManagement = () => {
         title: ch.title || '',
         description: ch.description || '',
         progress: ch.progress || 0,
-        topics: ch.topics && ch.topics.length > 0 ? ch.topics.map(t => ({ name: typeof t === 'string' ? t : t.name })) : [{ name: 'Topic 1' }]
-      })) : [{ title: 'Chapter 1: Fundamentals', description: '', progress: 0, topics: [{ name: 'Topic 1' }] }]
+        resources: normalizeResources(ch.resources),
+        topics: ch.topics && ch.topics.length > 0
+          ? ch.topics.map(t => (typeof t === 'string'
+              ? { name: t, resources: [] }
+              : { name: t.name, resources: normalizeResources(t.resources) }))
+          : [{ name: 'Topic 1', resources: [] }]
+      })) : [{ title: 'Chapter 1: Fundamentals', description: '', progress: 0, resources: [], topics: [{ name: 'Topic 1', resources: [] }] }]
     });
     setIsModalOpen(true);
   };
@@ -191,7 +396,8 @@ const SyllabusManagement = () => {
           title: `Chapter ${prev.chapters.length + 1}: New Chapter`,
           description: '',
           progress: 0,
-          topics: [{ name: 'Topic 1' }]
+          resources: [],
+          topics: [{ name: 'Topic 1', resources: [] }]
         }
       ]
     }));
@@ -215,7 +421,7 @@ const SyllabusManagement = () => {
   const handleAddTopic = (chapterIndex) => {
     setFormData(prev => {
       const updated = [...prev.chapters];
-      updated[chapterIndex].topics.push({ name: '' });
+      updated[chapterIndex].topics.push({ name: '', resources: [] });
       return { ...prev, chapters: updated };
     });
   };
@@ -236,6 +442,50 @@ const SyllabusManagement = () => {
     });
   };
 
+  /**
+   * Resource edits for both levels. `topicIndex === null` targets the chapter's
+   * own resources[]; otherwise the topic's. Chapters are cloned shallowly
+   * elsewhere in this form, so clone down to the array being changed.
+   */
+  const withResources = (prev, chapterIndex, topicIndex, fn) => {
+    const chapters = [...prev.chapters];
+    const chapter = { ...chapters[chapterIndex] };
+    if (topicIndex === null) {
+      chapter.resources = fn(chapter.resources || []);
+    } else {
+      const topics = [...(chapter.topics || [])];
+      const topic = { ...topics[topicIndex] };
+      topic.resources = fn(topic.resources || []);
+      topics[topicIndex] = topic;
+      chapter.topics = topics;
+    }
+    chapters[chapterIndex] = chapter;
+    return { ...prev, chapters };
+  };
+
+  const handleAddResource = (chapterIndex, topicIndex, type) => {
+    setFormData(prev => withResources(prev, chapterIndex, topicIndex, (list) => [
+      ...list,
+      { title: '', type, url: '', provider: '', duration: '' }
+    ]));
+  };
+
+  const handleResourceChange = (chapterIndex, topicIndex, resourceIndex, field, value) => {
+    setFormData(prev => withResources(prev, chapterIndex, topicIndex, (list) => {
+      const next = [...list];
+      const item = { ...next[resourceIndex], [field]: value };
+      // Keep provider in step with the url so the student view knows how to play it.
+      if (field === 'url' && item.type === 'video') item.provider = detectProvider(value);
+      next[resourceIndex] = item;
+      return next;
+    }));
+  };
+
+  const handleRemoveResource = (chapterIndex, topicIndex, resourceIndex) => {
+    setFormData(prev => withResources(prev, chapterIndex, topicIndex,
+      (list) => list.filter((_, i) => i !== resourceIndex)));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.subjectName) {
@@ -247,12 +497,15 @@ const SyllabusManagement = () => {
       title: ch.title?.trim() || `Chapter ${i + 1}: Overview`,
       description: ch.description?.trim() || '',
       progress: Number(ch.progress) || 0,
+      resources: cleanResourcesForSave(ch.resources),
       topics: (ch.topics || [])
-        .map(t => typeof t === 'string' ? { name: t.trim(), completed: false } : { name: (t?.name || '').trim(), completed: Boolean(t?.completed) })
+        .map(t => typeof t === 'string'
+          ? { name: t.trim(), completed: false, resources: [] }
+          : { name: (t?.name || '').trim(), completed: Boolean(t?.completed), resources: cleanResourcesForSave(t?.resources) })
         .filter(t => t.name.length > 0)
     })).map(ch => ({
       ...ch,
-      topics: ch.topics.length > 0 ? ch.topics : [{ name: 'Topic 1', completed: false }]
+      topics: ch.topics.length > 0 ? ch.topics : [{ name: 'Topic 1', completed: false, resources: [] }]
     }));
 
     const payload = {
@@ -597,27 +850,47 @@ const SyllabusManagement = () => {
                       style={{ ...s.input, width: '100%', fontSize: '12px', marginBottom: '8px' }}
                     />
 
+                    {/* Chapter-wide material: syllabus PDF, one-shot lecture, question papers */}
+                    <ResourceEditor
+                      resources={ch.resources || []}
+                      onAdd={(type) => handleAddResource(chIdx, null, type)}
+                      onChange={(rIdx, field, value) => handleResourceChange(chIdx, null, rIdx, field, value)}
+                      onRemove={(rIdx) => handleRemoveResource(chIdx, null, rIdx)}
+                      onError={(msg) => toast?.error?.(msg)}
+                    />
+
                     {/* Topics Sub-list */}
                     <div style={{ marginLeft: '12px' }}>
                       <span style={{ fontSize: '11px', fontWeight: '700', color: 'var(--color-text-tertiary)', textTransform: 'uppercase' }}>Topics:</span>
                       {ch.topics.map((t, tIdx) => (
-                        <div key={tIdx} style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '4px' }}>
-                          <input
-                            type="text"
-                            placeholder="Topic name"
-                            value={t.name}
-                            onChange={(e) => handleTopicChange(chIdx, tIdx, e.target.value)}
-                            style={{ ...s.input, padding: '4px 8px', fontSize: '12px', flex: 1 }}
+                        <div key={tIdx} style={{ marginTop: '8px', paddingBottom: '8px', borderBottom: tIdx < ch.topics.length - 1 ? '1px dashed var(--color-border-light)' : 'none' }}>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                            <input
+                              type="text"
+                              placeholder="Topic name"
+                              value={t.name}
+                              onChange={(e) => handleTopicChange(chIdx, tIdx, e.target.value)}
+                              style={{ ...s.input, padding: '4px 8px', fontSize: '12px', flex: 1 }}
+                            />
+                            {ch.topics.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTopic(chIdx, tIdx)}
+                                style={{ background: 'none', border: 'none', color: '#999', cursor: 'pointer' }}
+                              >
+                                <X size={14} />
+                              </button>
+                            )}
+                          </div>
+                          {/* What the student actually studies this topic from */}
+                          <ResourceEditor
+                            compact
+                            resources={t.resources || []}
+                            onAdd={(type) => handleAddResource(chIdx, tIdx, type)}
+                            onChange={(rIdx, field, value) => handleResourceChange(chIdx, tIdx, rIdx, field, value)}
+                            onRemove={(rIdx) => handleRemoveResource(chIdx, tIdx, rIdx)}
+                            onError={(msg) => toast?.error?.(msg)}
                           />
-                          {ch.topics.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveTopic(chIdx, tIdx)}
-                              style={{ background: 'none', border: 'none', color: '#999', cursor: 'pointer' }}
-                            >
-                              <X size={14} />
-                            </button>
-                          )}
                         </div>
                       ))}
                       <button

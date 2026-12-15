@@ -176,7 +176,7 @@ const Topbar = () => {
                     name="name" 
                     required 
                     className={styles.formInput}
-                    value={tempProfile.name}
+                    value={tempProfile.name || ''}
                     onChange={handleInputChange}
                   />
                 </div>
@@ -188,7 +188,7 @@ const Topbar = () => {
                     name="email" 
                     required 
                     className={styles.formInput}
-                    value={tempProfile.email}
+                    value={tempProfile.email || ''}
                     onChange={handleInputChange}
                   />
                 </div>
@@ -200,7 +200,7 @@ const Topbar = () => {
                     name="phone" 
                     required 
                     className={styles.formInput}
-                    value={tempProfile.phone}
+                    value={tempProfile.phone || ''}
                     onChange={handleInputChange}
                   />
                 </div>
@@ -210,7 +210,7 @@ const Topbar = () => {
                   <select 
                     name="role"
                     className={styles.formSelect}
-                    value={tempProfile.role}
+                    value={tempProfile.role || 'Super Admin'}
                     onChange={handleInputChange}
                   >
                     <option value="Super Admin">Super Admin</option>

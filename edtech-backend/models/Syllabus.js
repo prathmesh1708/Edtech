@@ -1,14 +1,23 @@
 import mongoose from 'mongoose';
 
+// One attachment on a chapter or a topic. A single typed array (rather than
+// separate videos[]/pdfs[]) so new kinds — notes, links, quizzes — can be added
+// later without a migration.
+const resourceSchema = new mongoose.Schema({
+  title: { type: String, required: true },
+  // Legacy rows were saved with 'PDF', so values are normalised lowercase on read.
+  type: { type: String, default: 'pdf' },
+  url: { type: String, default: '' },
+  // Derived from the url for videos: 'youtube' | 'vimeo' | 'external'.
+  provider: { type: String, default: '' },
+  // Free-form display hints: '12:30' for a video, '8 pages' for a PDF.
+  duration: { type: String, default: '' },
+});
+
 const topicSchema = new mongoose.Schema({
   name: { type: String, required: true },
   completed: { type: Boolean, default: false },
-});
-
-const resourceSchema = new mongoose.Schema({
-  title: { type: String, required: true },
-  type: { type: String, default: 'PDF' },
-  url: { type: String, default: '' },
+  resources: [resourceSchema],
 });
 
 const chapterSchema = new mongoose.Schema({

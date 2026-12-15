@@ -186,7 +186,7 @@ export const getAnalyticsData = async (req, res, next) => {
 
     // 6. Hourly Peak Activity (grouped by hour of User createdAt or active status)
     const hourAgg = await User.aggregate([
-      { $match: userMatch },
+      { $match: { ...userMatch, createdAt: { $type: 'date' } } },
       {
         $group: {
           _id: { $hour: "$createdAt" },

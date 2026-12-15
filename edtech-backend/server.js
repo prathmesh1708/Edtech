@@ -13,6 +13,7 @@ import subscriptionPlanRoutes from './routes/subscriptionPlanRoutes.js';
 import dikshaRoutes from './routes/dikshaRoutes.js';
 import policyRoutes from './routes/policyRoutes.js';
 import aiTutorRoutes from './routes/aiTutorRoutes.js';
+import uploadRoutes, { UPLOAD_DIR } from './routes/uploadRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 
 // Load environment variables
@@ -84,6 +85,14 @@ app.use('/api/subscription-plans', subscriptionPlanRoutes);
 app.use('/api/diksha', dikshaRoutes);
 app.use('/api/policies', policyRoutes);
 app.use('/api/ai', aiTutorRoutes);
+app.use('/api/uploads', uploadRoutes);
+
+// Uploaded study material (PDFs, lecture videos). Read-only and CORS-open so the
+// student app on another origin can embed them.
+app.use('/uploads', express.static(UPLOAD_DIR, {
+  maxAge: '7d',
+  setHeaders: (res) => res.set('Access-Control-Allow-Origin', '*')
+}));
 
 // Error Handling middleware
 app.use(notFound);

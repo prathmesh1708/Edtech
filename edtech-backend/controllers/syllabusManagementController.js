@@ -383,7 +383,15 @@ export const getChapterById = async (req, res, next) => {
         subject: syllabusItem.subjectName,
         board: syllabusItem.board,
         classId: syllabusItem.class,
-        topics: ch.topics || []
+        // Topics carry their own resources[]; the chapter-level array holds
+        // material that belongs to no single topic (syllabus PDF, one-shot video).
+        topics: (ch.topics || []).map((t) => ({
+          _id: t._id,
+          name: t.name,
+          completed: t.completed,
+          resources: t.resources || []
+        })),
+        resources: ch.resources || []
       });
     }
 
