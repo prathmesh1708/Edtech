@@ -94,13 +94,12 @@ function fromOutline(chapters, pageCount, fileHash) {
   });
 }
 
-async function parse(buffer, { fileHash, loadDocument }) {
-  // pdfjs takes ownership of the array it is given, so hand it a copy.
-  const data = new Uint8Array(buffer);
-  const task = loadDocument(data);
+async function parse(buffer, { fileHash, loadDocument }, held) {
   let pdf;
   try {
-    pdf = await task.promise;
+    // pdfjs takes ownership of the array it is given, so hand it a copy.
+    held.task = loadDocument(new Uint8Array(buffer));
+    pdf = await held.task.promise;
   } catch (err) {
     if (err?.name === 'PasswordException') {
       throw new PdfReadError('password', 'The PDF is password protected');
@@ -108,29 +107,25 @@ async function parse(buffer, { fileHash, loadDocument }) {
     throw new PdfReadError('corrupt', 'The file is not a readable PDF');
   }
 
-  try {
-    const pageCount = pdf.numPages;
-    if (pageCount > envInt('PDF_IMPORT_MAX_PAGES', 1500)) {
-      throw new PdfReadError('too-large', `The PDF has ${pageCount} pages, over the import limit`);
-    }
-
-    const warnings = [];
-    let outline = null;
-    try {
-      outline = await pdf.getOutline();
-    } catch {
-      warnings.push('The PDF outline could not be read');
-    }
-
-    const resolvePage = await buildPageLookup(pdf, outline);
-    const chapters = fromOutline(outlineToChapters(outline, resolvePage), pageCount, fileHash);
-    if (chapters.length) {
-      return { pageCount, detectedBy: 'outline', confidence: 'high', warnings, chapters };
-    }
-    return { pageCount, detectedBy: 'none', confidence: 'low', warnings, chapters: [] };
-  } finally {
-    await Promise.resolve(task.destroy?.()).catch(() => {});
+  const pageCount = pdf.numPages;
+  if (pageCount > envInt('PDF_IMPORT_MAX_PAGES', 1500)) {
+    throw new PdfReadError('too-large', `The PDF has ${pageCount} pages, over the import limit`);
   }
+
+  const warnings = [];
+  let outline = null;
+  try {
+    outline = await pdf.getOutline();
+  } catch {
+    warnings.push('The PDF outline could not be read');
+  }
+
+  const resolvePage = await buildPageLookup(pdf, outline);
+  const chapters = fromOutline(outlineToChapters(outline, resolvePage), pageCount, fileHash);
+  if (chapters.length) {
+    return { pageCount, detectedBy: 'outline', confidence: 'high', warnings, chapters };
+  }
+  return { pageCount, detectedBy: 'none', confidence: 'low', warnings, chapters: [] };
 }
 
 /**
@@ -152,9 +147,12 @@ export async function detectStructure(
       timeoutMs,
     );
   });
+  // Held out here so every exit (success, error, timeout) can release it.
+  const held = { task: null };
   try {
-    return await Promise.race([parse(buffer, { fileHash, loadDocument }), timeout]);
+    return await Promise.race([parse(buffer, { fileHash, loadDocument }, held), timeout]);
   } finally {
     clearTimeout(timer);
+    await Promise.resolve(held.task?.destroy?.()).catch(() => {});
   }
 }

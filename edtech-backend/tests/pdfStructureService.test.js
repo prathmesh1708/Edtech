@@ -74,3 +74,117 @@ test('a parse that outlasts PDF_IMPORT_TIMEOUT_MS rejects with reason timeout, n
     (e) => e instanceof PdfReadError && e.reason === 'timeout',
   );
 });
+
+// Stub shaped like the pdfjs document: lets us drive destination shapes that
+// pdf-lib fixtures cannot easily produce. Returns a loader plus a destroy spy.
+function stubLoader({ numPages = 40, outline, destinations = {}, pageIndex = (ref) => ref.page }) {
+  const state = { destroyed: 0 };
+  const pdf = {
+    numPages,
+    getOutline: async () => outline,
+    getDestination: async (name) => {
+      const d = destinations[name];
+      if (d instanceof Error) throw d;
+      return d;
+    },
+    getPageIndex: async (ref) => {
+      const i = pageIndex(ref);
+      if (i instanceof Error) throw i;
+      return i;
+    },
+  };
+  const loadDocument = () => ({
+    promise: Promise.resolve(pdf),
+    destroy: async () => {
+      state.destroyed += 1;
+    },
+  });
+  return { loadDocument, state };
+}
+
+test('named destinations resolve to pages', async () => {
+  const { loadDocument } = stubLoader({
+    outline: [
+      { title: 'Alpha', dest: 'ch1', items: [{ title: 'Alpha topic', dest: 'ch1t', items: [] }] },
+      { title: 'Beta', dest: 'ch2', items: [] },
+    ],
+    destinations: {
+      ch1: [{ page: 0 }, { name: 'XYZ' }],
+      ch1t: [{ page: 4 }, { name: 'XYZ' }],
+      ch2: [{ page: 19 }, { name: 'XYZ' }],
+    },
+  });
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument });
+  assert.equal(result.detectedBy, 'outline');
+  assert.deepEqual(
+    result.chapters.map((c) => [c.title, c.pageStart, c.pageEnd]),
+    [['Alpha', 1, 19], ['Beta', 20, 40]],
+  );
+  assert.deepEqual(result.chapters[0].topics, [{ name: 'Alpha topic', pageStart: 5 }]);
+});
+
+test('unresolvable destinations are dropped and siblings survive', async () => {
+  const { loadDocument } = stubLoader({
+    outline: [
+      { title: 'Good one', dest: 'ok', items: [] },
+      { title: 'Throws', dest: 'boom', items: [] },
+      { title: 'Missing', dest: 'nope', items: [] },
+      { title: 'Garbage', dest: [null, { name: 'Fit' }], items: [] },
+      { title: 'Page lookup fails', dest: [{ page: -1 }], items: [] },
+      { title: 'No dest (URL action)', dest: null, items: [] },
+      { title: 'Good two', dest: [{ page: 9 }], items: [] },
+    ],
+    destinations: { ok: [{ page: 0 }], boom: new Error('bad dest'), nope: null },
+    pageIndex: (ref) => (ref.page < 0 ? new Error('no such page') : ref.page),
+  });
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument });
+  assert.deepEqual(
+    result.chapters.map((c) => [c.title, c.pageStart, c.pageEnd]),
+    [['Good one', 1, 9], ['Good two', 10, 40]],
+  );
+});
+
+test('two chapters with the same title get distinct importKeys', async () => {
+  const { loadDocument } = stubLoader({
+    outline: [
+      { title: 'Exercises', dest: [{ page: 0 }], items: [] },
+      { title: 'Chapter 2', dest: [{ page: 9 }], items: [] },
+      { title: ' exercises ', dest: [{ page: 19 }], items: [] },
+    ],
+  });
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument });
+  assert.equal(result.chapters.length, 3);
+  assert.equal(new Set(result.chapters.map((c) => c.importKey)).size, 3);
+});
+
+test('the loading task is destroyed after success, timeout and failure', async () => {
+  const ok = stubLoader({ outline: [] });
+  await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument: ok.loadDocument });
+  assert.equal(ok.state.destroyed, 1);
+
+  process.env.PDF_IMPORT_TIMEOUT_MS = '20';
+  let destroyed = 0;
+  const hang = () => ({ promise: new Promise(() => {}), destroy: async () => { destroyed += 1; } });
+  await assert.rejects(
+    detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument: hang }),
+    (e) => e.reason === 'timeout',
+  );
+  assert.equal(destroyed, 1);
+
+  const big = stubLoader({ numPages: 5000, outline: [] });
+  await assert.rejects(
+    detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument: big.loadDocument }),
+    (e) => e.reason === 'too-large',
+  );
+  assert.equal(big.state.destroyed, 1);
+});
+
+test('a loader that throws synchronously rejects with PdfReadError', async () => {
+  const loadDocument = () => {
+    throw new Error('boom');
+  };
+  await assert.rejects(
+    detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument }),
+    (e) => e instanceof PdfReadError && e.reason === 'corrupt',
+  );
+});
