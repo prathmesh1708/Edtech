@@ -7,6 +7,7 @@ import { withOutline, withTocNoOutline, plain, empty } from './fixtures/makePdfF
 afterEach(() => {
   delete process.env.PDF_IMPORT_MAX_PAGES;
   delete process.env.PDF_IMPORT_TIMEOUT_MS;
+  delete process.env.PDF_IMPORT_AI_TIMEOUT_MS;
 });
 
 test('reads chapters from the PDF outline', async () => {
@@ -383,4 +384,47 @@ test('a PDF with no extractable text reports the scan warning and never calls AI
   assert.equal(result.detectedBy, 'none');
   assert.match(result.warnings[0], /no extractable text/i);
   assert.equal(called, false);
+});
+
+test('a hanging AI call degrades to the none result with a warning, not a rejection', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  process.env.PDF_IMPORT_AI_TIMEOUT_MS = '20';
+  const { loadDocument, state } = bodyTextLoader();
+  const ai = () => new Promise(() => {});
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai });
+  assert.equal(result.detectedBy, 'none');
+  assert.deepEqual(result.chapters, []);
+  assert.equal(result.pageCount, 40);
+  assert.ok(result.warnings.some((w) => /TIMEOUT/.test(w) && /manually/i.test(w)));
+  assert.equal(state.destroyed, 1);
+});
+
+test('the AI call is not bound by the PDF read timeout', async () => {
+  process.env.PDF_IMPORT_TIMEOUT_MS = '30';
+  const { loadDocument } = bodyTextLoader();
+  const ai = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    return { chapters: [{ title: 'A', startPage: 1 }, { title: 'B', startPage: 9 }] };
+  };
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai });
+  assert.equal(result.detectedBy, 'ai');
+});
+
+// Deliberate: the gate is "fewer than two chapters", so one outline chapter
+// does not protect itself from a successful AI result.
+test('a single outline chapter is replaced when the AI finds two or more', async () => {
+  const { loadDocument } = stubLoader({
+    outline: [{ title: 'Title page', dest: [{ page: 0 }], items: [] }],
+    getPage: async (n) => ({
+      getViewport: () => ({ height: 400 }),
+      getTextContent: async () => ({
+        items: [{ str: `body ${n}`, height: 10, transform: [10, 0, 0, 10, 20, 200] }],
+      }),
+    }),
+  });
+  const ai = async () => ({ chapters: [{ title: 'A', startPage: 1 }, { title: 'B', startPage: 20 }] });
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai });
+  assert.equal(result.detectedBy, 'ai');
+  assert.equal(result.confidence, 'low');
+  assert.deepEqual(result.chapters.map((c) => c.title), ['A', 'B']);
 });

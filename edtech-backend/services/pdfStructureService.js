@@ -1,23 +1,27 @@
 // Detects the chapter structure of a whole-subject PDF so the syllabus builder
 // can populate itself from one uploaded textbook.
 //
-// Detection runs in tiers, best first, and this is the only module that touches
-// pdfjs-dist. Tier 1 (implemented here) reads the PDF's own bookmark outline,
-// which most published textbooks carry and which is exact. Later tiers (table
-// of contents / heading scan, AI) slot in behind the same detectStructure signature when
-// the outline is absent. All the pure logic (page ranges, outline walking,
-// import keys) lives in utils/chapterStructure.js.
+// Detection runs in four tiers, best first, and this is the only module that
+// touches pdfjs-dist. A tier is only tried when the ones above it found fewer
+// than two chapters:
+//   1. outline  - the PDF's own bookmarks; most published textbooks carry them
+//                 and they are exact.
+//   2. toc      - the printed table of contents, else a scan for chapter
+//                 headings. Page text is read here and handed as plain PageText
+//                 to utils/headingDetection.js, which decides what is a heading.
+//   3. ai       - Gemini reads the page text. Only a fallback: nothing above
+//                 requires it, it is skipped when no client is configured, and
+//                 it runs on its own time budget outside the PDF-read timeout.
+//   4. none     - the honest outcome (scanned book, AI unavailable or failed):
+//                 no chapters and a warning, never an error, so the admin can
+//                 build chapters by hand with the PDF still attached.
+// All the pure logic (page ranges, outline walking, import keys) lives in
+// utils/chapterStructure.js.
 //
-// Limits: PDF_IMPORT_MAX_PAGES (default 1500) and PDF_IMPORT_TIMEOUT_MS
-// (default 60000). Both are read per call so they can be tuned without a restart.
-//
-// Tier 3 asks Gemini, only when tiers 1-2 find fewer than two chapters and an
-// AI client is available. It is a fallback: nothing above requires it, and a
-// failed or unconfigured AI ends in tier 4 (a warning, no chapters), never an
-// error, so the admin can still build chapters by hand.
-//
-// Tier 2 (no outline) reads page text here and hands plain PageText to
-// utils/headingDetection.js, which decides what is a heading.
+// Limits: PDF_IMPORT_MAX_PAGES (default 1500), PDF_IMPORT_TIMEOUT_MS (default
+// 60000, covers reading the PDF) and PDF_IMPORT_AI_TIMEOUT_MS (default 45000,
+// covers the Gemini call only). All are read per call so they can be tuned
+// without a restart.
 //
 // pdfjs-dist is loaded from its legacy build: the default build assumes a
 // browser and fails under Node.
@@ -263,16 +267,30 @@ function sanitiseAiChapters(raw, pageCount) {
 // help. Only the Gemini call is guarded; sanitising its answer is our logic.
 async function fromAi(ai, pages, pageCount, fileHash) {
   let raw;
+  let timer;
+  // The AI call has its own budget, shorter than Gemini's own abort, so a slow
+  // model degrades to tier 4 instead of hanging the request.
+  const budget = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new GeminiError('TIMEOUT')),
+      envInt('PDF_IMPORT_AI_TIMEOUT_MS', 45000),
+    );
+  });
   try {
-    raw = await ai({
-      systemInstruction: AI_SYSTEM_INSTRUCTION,
-      prompt: buildAiPrompt(pages),
-      responseSchema: AI_RESPONSE_SCHEMA,
-    });
+    raw = await Promise.race([
+      ai({
+        systemInstruction: AI_SYSTEM_INSTRUCTION,
+        prompt: buildAiPrompt(pages),
+        responseSchema: AI_RESPONSE_SCHEMA,
+      }),
+      budget,
+    ]);
   } catch (err) {
     if (!(err instanceof GeminiError)) throw err;
     console.error('AI chapter detection failed:', err);
     return { warning: `AI chapter detection was unavailable (${err.kind}). Add chapters manually.` };
+  } finally {
+    clearTimeout(timer);
   }
   const chapters = fromOutline(sanitiseAiChapters(raw, pageCount), pageCount, fileHash);
   if (chapters.length < 2) return { warning: 'AI could not find chapters in this PDF. Add chapters manually.' };
@@ -349,17 +367,29 @@ async function parse(buffer, { fileHash, loadDocument, ai }, held) {
       warnings: [...warnings, 'No chapters were detected. Add chapters manually; the PDF stays attached.'],
     };
   }
-  const aiResult = await fromAi(ai, pages, pageCount, fileHash);
-  if (aiResult.chapters) {
-    return {
-      pageCount,
-      detectedBy: 'ai',
-      confidence: 'low',
-      warnings: [...warnings, 'Chapters were suggested by AI; check them before saving'],
-      chapters: aiResult.chapters,
-    };
-  }
-  return { ...outlineResult, warnings: [...warnings, aiResult.warning] };
+  // Handed back rather than run here: the caller releases the PDF and stops the
+  // read timeout first, so the AI call is governed only by its own budget.
+  //
+  // The gate is "fewer than two chapters", so a lone outline chapter is replaced
+  // by the AI result when the AI succeeds. One chapter is not a book structure
+  // (usually a title bookmark), and keeping it would pin the admin to a
+  // one-chapter import; the cost is that a genuinely single-chapter PDF can be
+  // overwritten, which the low confidence and warning make visible.
+  return {
+    runAi: async () => {
+      const aiResult = await fromAi(ai, pages, pageCount, fileHash);
+      if (aiResult.chapters) {
+        return {
+          pageCount,
+          detectedBy: 'ai',
+          confidence: 'low',
+          warnings: [...warnings, 'Chapters were suggested by AI; check them before saving'],
+          chapters: aiResult.chapters,
+        };
+      }
+      return { ...outlineResult, warnings: [...warnings, aiResult.warning] };
+    },
+  };
 }
 
 /**
@@ -384,10 +414,12 @@ export async function detectStructure(
   });
   // Held out here so every exit (success, error, timeout) can release it.
   const held = { task: null };
+  let parsed;
   try {
-    return await Promise.race([parse(buffer, { fileHash, loadDocument, ai }, held), timeout]);
+    parsed = await Promise.race([parse(buffer, { fileHash, loadDocument, ai }, held), timeout]);
   } finally {
     clearTimeout(timer);
     await Promise.resolve(held.task?.destroy?.()).catch(() => {});
   }
+  return typeof parsed.runAi === 'function' ? parsed.runAi() : parsed;
 }
