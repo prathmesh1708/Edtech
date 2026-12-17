@@ -1,0 +1,152 @@
+// Detects the chapter structure of a whole-subject PDF so the syllabus builder
+// can populate itself from one uploaded textbook.
+//
+// Detection runs in tiers, best first, and this is the only module that touches
+// pdfjs-dist. Tier 1 (implemented here) reads the PDF's own bookmark outline,
+// which most published textbooks carry and which is exact. Later tiers (table
+// of contents scan, AI) slot in behind the same detectStructure signature when
+// the outline is absent. All the pure logic (page ranges, outline walking,
+// import keys) lives in utils/chapterStructure.js.
+//
+// Limits: PDF_IMPORT_MAX_PAGES (default 1500) and PDF_IMPORT_TIMEOUT_MS
+// (default 60000). Both are read per call so they can be tuned without a restart.
+//
+// pdfjs-dist is loaded from its legacy build: the default build assumes a
+// browser and fails under Node.
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import {
+  buildImportKey,
+  computePageRanges,
+  normaliseTitle,
+  outlineToChapters,
+} from '../utils/chapterStructure.js';
+
+export class PdfReadError extends Error {
+  /** @param {'password'|'corrupt'|'too-large'} reason */
+  constructor(reason, message) {
+    super(message);
+    this.name = 'PdfReadError';
+    this.reason = reason;
+  }
+}
+
+const envInt = (name, fallback) => {
+  const n = Number.parseInt(process.env[name], 10);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+};
+
+const defaultLoadDocument = (data) =>
+  getDocument({ data, useSystemFonts: false, verbosity: 0 });
+
+// Resolves every bookmark destination up front (pdfjs does it asynchronously,
+// outlineToChapters wants a synchronous lookup). Unresolvable ones are absent.
+async function buildPageLookup(pdf, outline) {
+  const dests = new Set();
+  for (const node of outline || []) {
+    dests.add(node.dest);
+    for (const child of node.items || []) dests.add(child.dest);
+  }
+  const pages = new Map();
+  await Promise.all(
+    [...dests].map(async (dest) => {
+      if (!dest) return;
+      try {
+        const explicit = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
+        if (!Array.isArray(explicit) || explicit[0] == null) return;
+        const target = explicit[0];
+        const index = typeof target === 'object' ? await pdf.getPageIndex(target) : target;
+        if (Number.isInteger(index)) pages.set(dest, index + 1);
+      } catch {
+        // A broken bookmark must not sink the import; it is simply skipped.
+      }
+    }),
+  );
+  return (dest) => pages.get(dest) ?? null;
+}
+
+function fromOutline(chapters, pageCount, fileHash) {
+  const ranges = computePageRanges(chapters, pageCount);
+  const byStart = new Map();
+  for (const chapter of chapters) {
+    if (!byStart.has(chapter.pageStart)) byStart.set(chapter.pageStart, chapter);
+  }
+  const seenTitles = new Map();
+  return ranges.map(({ pageStart, pageEnd }) => {
+    const { title, topics } = byStart.get(pageStart);
+    const key = normaliseTitle(title);
+    const ordinal = seenTitles.get(key) ?? 0;
+    seenTitles.set(key, ordinal + 1);
+    return {
+      title,
+      pageStart,
+      pageEnd,
+      importKey: buildImportKey(fileHash, title, ordinal),
+      topics: topics.filter((t) => t.pageStart >= 1 && t.pageStart <= pageCount),
+    };
+  });
+}
+
+async function parse(buffer, { fileHash, loadDocument }) {
+  // pdfjs takes ownership of the array it is given, so hand it a copy.
+  const data = new Uint8Array(buffer);
+  const task = loadDocument(data);
+  let pdf;
+  try {
+    pdf = await task.promise;
+  } catch (err) {
+    if (err?.name === 'PasswordException') {
+      throw new PdfReadError('password', 'The PDF is password protected');
+    }
+    throw new PdfReadError('corrupt', 'The file is not a readable PDF');
+  }
+
+  try {
+    const pageCount = pdf.numPages;
+    if (pageCount > envInt('PDF_IMPORT_MAX_PAGES', 1500)) {
+      throw new PdfReadError('too-large', `The PDF has ${pageCount} pages, over the import limit`);
+    }
+
+    const warnings = [];
+    let outline = null;
+    try {
+      outline = await pdf.getOutline();
+    } catch {
+      warnings.push('The PDF outline could not be read');
+    }
+
+    const resolvePage = await buildPageLookup(pdf, outline);
+    const chapters = fromOutline(outlineToChapters(outline, resolvePage), pageCount, fileHash);
+    if (chapters.length) {
+      return { pageCount, detectedBy: 'outline', confidence: 'high', warnings, chapters };
+    }
+    return { pageCount, detectedBy: 'none', confidence: 'low', warnings, chapters: [] };
+  } finally {
+    await Promise.resolve(task.destroy?.()).catch(() => {});
+  }
+}
+
+/**
+ * @param {Buffer} buffer
+ * @param {object} options
+ * @param {string} options.fileHash identity of the file, folded into import keys
+ * @param {Function} [options.loadDocument] pdfjs getDocument stand-in (tests)
+ * @param {object} [options.ai] reserved for the AI tier
+ */
+export async function detectStructure(
+  buffer,
+  { fileHash, loadDocument = defaultLoadDocument, ai } = {}, // eslint-disable-line no-unused-vars
+) {
+  const timeoutMs = envInt('PDF_IMPORT_TIMEOUT_MS', 60000);
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new PdfReadError('too-large', 'Reading the PDF took too long')),
+      timeoutMs,
+    );
+  });
+  try {
+    return await Promise.race([parse(buffer, { fileHash, loadDocument }), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
