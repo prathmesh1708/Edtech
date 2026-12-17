@@ -133,3 +133,46 @@ describe('cleanResourcesForSave', () => {
     assert.deepEqual(cleanResourcesForSave(null), []);
   });
 });
+
+describe('page range and import source', () => {
+  const withRange = {
+    title: 'Ch 3',
+    type: 'pdf',
+    url: 'http://x/a.pdf',
+    pageStart: 41,
+    pageEnd: 62,
+    source: { kind: 'pdf-import', importKey: 'k1' }
+  };
+
+  it('normalizeResource keeps page range and import source', () => {
+    const r = normalizeResource(withRange);
+    assert.equal(r.pageStart, 41);
+    assert.equal(r.pageEnd, 62);
+    assert.equal(r.source.kind, 'pdf-import');
+    assert.equal(r.source.importKey, 'k1');
+  });
+
+  it('normalizeResource defaults page range to null for a plain resource', () => {
+    const r = normalizeResource({ title: 'Video', type: 'video', url: 'https://youtu.be/abc' });
+    assert.equal(r.pageStart, null);
+    assert.equal(r.pageEnd, null);
+    assert.equal(r.source.kind, '');
+    assert.equal(r.source.importKey, '');
+  });
+
+  it('normalizeResource nulls invalid page numbers', () => {
+    for (const bad of [0, -3, 2.5, 'x', NaN, undefined]) {
+      const r = normalizeResource({ ...withRange, pageStart: bad, pageEnd: bad });
+      assert.equal(r.pageStart, null);
+      assert.equal(r.pageEnd, null);
+    }
+  });
+
+  it('cleanResourcesForSave round-trips page range and source', () => {
+    const [r] = cleanResourcesForSave([normalizeResource(withRange)]);
+    assert.equal(r.pageStart, 41);
+    assert.equal(r.pageEnd, 62);
+    assert.equal(r.source.kind, 'pdf-import');
+    assert.equal(r.source.importKey, 'k1');
+  });
+});
