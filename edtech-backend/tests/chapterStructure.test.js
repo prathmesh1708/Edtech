@@ -71,8 +71,38 @@ test('computePageRanges never yields an inverted range for messy input', () => {
     [{ pageStart: 50 }, { pageStart: '3' }, { pageStart: 50 }, { pageStart: 2.5 }, { pageStart: 100 }, { pageStart: 1 }],
     100
   );
-  assert.ok(out.length > 0);
+  assert.deepEqual(out, [
+    { pageStart: 1, pageEnd: 49 },
+    { pageStart: 50, pageEnd: 99 },
+    { pageStart: 100, pageEnd: 100 },
+  ]);
   assert.ok(noInverted(out));
+});
+
+test('computePageRanges returns nothing for an invalid pageCount', () => {
+  for (const bad of [NaN, 0, -5, undefined, 10.5]) {
+    assert.deepEqual(computePageRanges([{ pageStart: 1 }, { pageStart: 5 }], bad), []);
+  }
+});
+
+test('normaliseTitle keeps dotted sub-heading numbers', () => {
+  assert.equal(normaliseTitle('Chapter 4.1 Foo'), '4.1 foo');
+  assert.notEqual(normaliseTitle('Chapter 4.1 Foo'), normaliseTitle('Chapter 4.2 Foo'));
+});
+
+test('normaliseTitle never returns an empty key for a prefix-only title', () => {
+  assert.equal(normaliseTitle('Unit 4'), 'unit 4');
+  assert.notEqual(normaliseTitle('Unit 4'), normaliseTitle('Unit 5'));
+});
+
+test('normaliseTitle leaves words that merely start with a keyword', () => {
+  assert.equal(normaliseTitle('Unit conversion'), 'unit conversion');
+});
+
+test('normaliseTitle strips the prefix across separator variants', () => {
+  for (const t of ['Chapter 4. Foo', 'Chapter 4 – Foo', 'Chapter 4 — Foo', 'Chapter 4: Foo', 'Chapter 14 - Foo']) {
+    assert.equal(normaliseTitle(t), 'foo');
+  }
 });
 
 test('outlineToChapters maps top level to chapters and second level to topics', () => {

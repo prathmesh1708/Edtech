@@ -7,13 +7,19 @@ import { createHash } from 'node:crypto';
  * instead of creating a duplicate beside it.
  */
 export function normaliseTitle(title) {
-  return String(title ?? '')
-    .toLowerCase()
-    .replace(/^\s*(?:chapter|unit|lesson)\s*\d+\s*[:.\-–—]?\s*/, '')
-    .replace(/&/g, ' and ')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const clean = (text) =>
+    text
+      .toLowerCase()
+      .replace(/&/g, ' and ')
+      // Dots survive only between digits so sub-heading numbers (4.1) stay distinct.
+      .replace(/(?<!\d)\.|\.(?!\d)|[^\p{L}\p{N}\s.]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const raw = String(title ?? '');
+  // The keyword is always dropped, but only a whole number goes with it; "Chapter 4.1 Foo" keeps its 4.1.
+  const stripped = clean(raw.replace(/^\s*(?:chapter|unit|lesson)\s*(?=\d)(?:\d+(?!\d|\.\d)\s*[:.\-–—]?\s*)?/i, ''));
+  // A title that is only a prefix ("Unit 4") keeps it, so distinct entries never share an empty key.
+  return stripped || clean(raw);
 }
 
 /*
@@ -43,6 +49,7 @@ export function buildMatchKey(title) {
  * inverted.
  */
 export function computePageRanges(chapters, pageCount) {
+  if (!Number.isInteger(pageCount) || pageCount < 1) return [];
   const starts = [];
   const seen = new Set();
   for (const chapter of chapters) {
