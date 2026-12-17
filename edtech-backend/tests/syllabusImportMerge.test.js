@@ -45,7 +45,20 @@ const imported1 = () => ({
       _id: 't-1',
       name: 'Properties of Metals',
       completed: true,
-      resources: [],
+      // An admin attached this to the topic itself; a rebuild of the topic row would lose it.
+      resources: [
+        {
+          _id: 'r-t1',
+          title: 'Worksheet',
+          type: 'pdf',
+          url: 'https://example.com/worksheet.pdf',
+          provider: '',
+          duration: '2 pages',
+          pageStart: null,
+          pageEnd: null,
+          source: { kind: '', importKey: '' },
+        },
+      ],
       source: { kind: 'pdf-import', importKey: 'old-topic-key', fileHash: 'oldhash', detectedBy: 'outline', importedAt: null },
     },
     {
@@ -196,6 +209,27 @@ test('applyImport keeps a hand-added video on an imported chapter', () => {
   assert.equal(byTitle(merged, 'Metals and Non-metals').resources.indexOf(video), 1);
 });
 
+test('applyImport keeps an import-owned topic identity, completion and resources', () => {
+  const now = new Date('2026-12-17T10:00:00.000Z');
+  const merged = applyImport(existing(), analysis(), opts({ now }));
+  const topic = byTitle(merged, 'Metals and Non-metals').topics[0];
+  // Only `source` may change: the _id, the completed flag and the admin's own
+  // topic resource all have to come through untouched.
+  assert.deepEqual(topic, {
+    ...imported1().topics[0],
+    source: {
+      kind: 'pdf-import',
+      importKey: buildImportKey(FILE_HASH, 'Properties of Metals', 0),
+      fileHash: FILE_HASH,
+      detectedBy: 'outline',
+      importedAt: now,
+    },
+  });
+  assert.equal(topic._id, 't-1');
+  assert.equal(topic.completed, true);
+  assert.deepEqual(topic.resources, imported1().topics[0].resources);
+});
+
 test('applyImport keeps a hand-added topic on an imported chapter', () => {
   const merged = applyImport(existing(), analysis(), opts());
   const topic = byTitle(merged, 'Metals and Non-metals').topics.find((t) => t.name === 'Teacher notes on alloys');
@@ -268,9 +302,29 @@ test('applyImport builds a new chapter to the imported shape', () => {
 });
 
 test('applyImport is idempotent', () => {
-  const once = applyImport(existing(), analysis(), opts());
-  const twice = applyImport(once, analysis(), opts());
+  // Two DIFFERENT clocks: if any field were stamped per-apply rather than per-file, the
+  // second result would carry the second clock and this would fail. Back-to-back
+  // `new Date()` calls land in the same millisecond and would hide exactly that defect.
+  const once = applyImport(existing(), analysis(), opts({ now: new Date('2026-12-17T10:00:00.000Z') }));
+  const twice = applyImport(once, analysis(), opts({ now: new Date('2027-06-01T09:30:00.000Z') }));
   assert.deepEqual(twice, once);
+});
+
+test('applyImport keeps importedAt when the file has not changed', () => {
+  const first = applyImport(existing(), analysis(), opts({ now: new Date('2026-12-17T10:00:00.000Z') }));
+  const stamped = byTitle(first, 'Metals and Non-metals').source.importedAt;
+  const second = applyImport(first, analysis(), opts({ now: new Date('2027-06-01T09:30:00.000Z') }));
+  assert.equal(byTitle(second, 'Metals and Non-metals').source.importedAt, stamped);
+  assert.equal(byTitle(second, 'Metals and Non-metals').topics[0].source.importedAt, byTitle(first, 'Metals and Non-metals').topics[0].source.importedAt);
+});
+
+test('applyImport re-stamps importedAt when the file hash changes', () => {
+  const start = existing();
+  const now = new Date('2026-12-17T10:00:00.000Z');
+  // I1 was imported from 'oldhash'; this analysis comes from a different file.
+  const merged = applyImport(start, analysis(), opts({ now }));
+  assert.equal(byTitle(merged, 'Metals and Non-metals').source.importedAt, now);
+  assert.notEqual(now.getTime(), imported1().source.importedAt.getTime());
 });
 
 test('applyImport updates the url on every imported resource when the file hash changes', () => {
@@ -289,6 +343,48 @@ test('applyImport updates the url on every imported resource when the file hash 
   for (const resource of imports) assert.equal(resource.url, newEdition.url);
   // The hand-added video still points at YouTube.
   assert.equal(byTitle(second, 'Metals and Non-metals').resources[1].url, 'https://youtu.be/metals');
+});
+
+test('applyImport leaves a chapter with an unrecognised source kind alone', () => {
+  // Nothing produces this kind today. If a later feature does, the import must treat it
+  // like a hand-made row rather than assume "not hand-made" means "mine".
+  const start = existing();
+  start[2] = { ...imported2(), source: { ...imported2().source, kind: 'manual-upload' } };
+  const { untouched, missing } = classifyImport(start, analysis());
+  assert.ok(untouched.some((c) => c._id === 'ch-2'));
+  assert.equal(missing.length, 0);
+  // ...so even listing its key cannot remove it.
+  const merged = applyImport(start, analysis(), opts({ removeMissingKeys: [buildMatchKey('Periodic Classification')] }));
+  assert.deepEqual(byTitle(merged, 'Periodic Classification'), start[2]);
+});
+
+test('applyImport does not crash on a file with no hash', () => {
+  // With no previous row and no hash, `undefined === undefined` makes the same-file test
+  // true; the row still has to come out with importedAt null rather than throwing.
+  const merged = applyImport([], analysis(), { file: { url: 'http://x/y.pdf' } });
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].source.importedAt, null);
+});
+
+test('classifyImport pairs duplicate titles in page order, not analysis order', () => {
+  const twins = [
+    { _id: 'ch-ex-1', title: 'Exercise', description: '', progress: 0, topics: [], resources: [], source: { kind: 'pdf-import', importKey: 'ex-1', fileHash: 'oldhash', detectedBy: 'outline', importedAt: null } },
+    { _id: 'ch-ex-2', title: 'Exercise', description: '', progress: 0, topics: [], resources: [], source: { kind: 'pdf-import', importKey: 'ex-2', fileHash: 'oldhash', detectedBy: 'outline', importedAt: null } },
+  ];
+  // Detected out of order: the later-paged copy listed first.
+  const unsorted = {
+    detectedBy: 'outline',
+    chapters: [
+      { title: 'Exercise', pageStart: 200, pageEnd: 210, importKey: buildImportKey(FILE_HASH, 'Exercise', 1), topics: [] },
+      { title: 'Exercise', pageStart: 100, pageEnd: 110, importKey: buildImportKey(FILE_HASH, 'Exercise', 0), topics: [] },
+    ],
+  };
+  const { updates } = classifyImport(twins, unsorted);
+  // The first existing copy must take the first page range, not the last one.
+  assert.deepEqual(
+    updates.map((u) => [u.existing._id, u.incoming.pageStart]),
+    [['ch-ex-1', 100], ['ch-ex-2', 200]],
+  );
 });
 
 test('applyImport does not overwrite a non-empty existing description', () => {

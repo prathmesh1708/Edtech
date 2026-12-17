@@ -40,9 +40,12 @@ import { buildImportKey, buildMatchKey } from './chapterStructure.js';
 
 const IMPORT_KIND = 'pdf-import';
 
+// The only predicate in this module, deliberately: a row is this import's to rewrite
+// only if it says so exactly. Everything else — a hand-made row, a legacy row saved
+// before `source` existed, a row carrying some kind a later feature invents — is left
+// alone. There is no `isHandMade` counterpart, because a looser "not hand-made" test
+// would quietly hand unknown kinds to the import.
 const isImported = (row) => row?.source?.kind === IMPORT_KIND;
-// Anything without a source kind is a human's work, including rows that predate the field.
-const isHandMade = (row) => !row?.source?.kind;
 
 /*
  * The one resource an imported chapter carries: a pointer into the shared
@@ -80,7 +83,10 @@ function importSource({ importKey, file, detectedBy, previous, now }) {
     importKey,
     fileHash: file.fileHash,
     detectedBy,
-    importedAt: sameFile ? previous.importedAt ?? null : now,
+    // Optional chaining on `previous` too: with no previous row and no file hash,
+    // `undefined === undefined` makes `sameFile` true, and a bare `previous.` would
+    // turn that into a crash instead of the correct null.
+    importedAt: sameFile ? previous?.importedAt ?? null : now,
   };
 }
 
@@ -103,10 +109,15 @@ function mergeTopics(existingTopics, incomingTopics, ctx) {
   const merged = [];
   for (const topic of existingTopics || []) {
     claimed.add(buildMatchKey(topic.name));
-    if (isHandMade(topic)) {
+    // Only rows this import owns are rewritten; a hand-made one — or one carrying some
+    // future kind we do not recognise — is passed through by reference.
+    if (!isImported(topic)) {
       merged.push(topic);
       continue;
     }
+    // The spread is load-bearing: it carries the topic's `_id`, its `completed` flag and
+    // any resources an admin attached to it. Rebuilding the row here would wipe student
+    // progress. Only `source` is refreshed.
     merged.push({
       ...topic,
       source: importSource({
@@ -226,7 +237,10 @@ export function classifyImport(existingChapters, analysis) {
 
   for (const chapter of existingChapters || []) {
     const key = buildMatchKey(chapter.title);
-    if (isHandMade(chapter)) {
+    // Strict: only `'pdf-import'` is ours. A hand-made chapter, a legacy row with no
+    // `source` at all, or one carrying some future kind we do not recognise all land in
+    // `untouched` — an unknown kind takes the safe side, exactly as resources do.
+    if (!isImported(chapter)) {
       untouched.push(chapter);
       if (!claimedByHand.has(key)) claimedByHand.set(key, chapter);
       continue;
@@ -238,7 +252,10 @@ export function classifyImport(existingChapters, analysis) {
   const updates = [];
   const newChapters = [];
   const skippedHandMade = [];
-  for (const incoming of analysis?.chapters || []) {
+  // Page order once, here, so pairing duplicate titles against the queues and appending
+  // new chapters cannot disagree about which detected copy comes first.
+  const detected = [...(analysis?.chapters || [])].sort((a, b) => a.pageStart - b.pageStart);
+  for (const incoming of detected) {
     const key = buildMatchKey(incoming.title);
     const queue = available.get(key);
     if (queue?.length) {
@@ -262,7 +279,7 @@ export function classifyImport(existingChapters, analysis) {
   }
 
   const matched = new Set(updates.map((u) => u.existing));
-  const missing = (existingChapters || []).filter((c) => !isHandMade(c) && !matched.has(c));
+  const missing = (existingChapters || []).filter((c) => isImported(c) && !matched.has(c));
 
   return { newChapters, updates, missing, untouched, skippedHandMade };
 }
@@ -273,9 +290,13 @@ export function classifyImport(existingChapters, analysis) {
  * unmodified. `file` is `{ url, fileHash, filename }` (the caller passes
  * `analysis.file`), and `removeMissingKeys` holds the `buildMatchKey` of each
  * no-longer-detected chapter the admin explicitly ticked for removal.
+ *
+ * `now` is injectable only so the idempotency guarantee can be *proved*: a test
+ * passes two different clocks and still expects identical output. Production
+ * callers leave it alone.
  */
-export function applyImport(existingChapters, analysis, { file, removeMissingKeys = [] } = {}) {
-  const ctx = { file, detectedBy: analysis?.detectedBy || '', now: new Date() };
+export function applyImport(existingChapters, analysis, { file, removeMissingKeys = [], now = new Date() } = {}) {
+  const ctx = { file, detectedBy: analysis?.detectedBy || '', now };
   const { updates, missing, newChapters } = classifyImport(existingChapters, analysis);
 
   const incomingFor = new Map(updates.map((u) => [u.existing, u.incoming]));
@@ -295,7 +316,7 @@ export function applyImport(existingChapters, analysis, { file, removeMissingKey
     merged.push(chapter);
   }
 
-  const appended = [...newChapters].sort((a, b) => a.pageStart - b.pageStart);
-  for (const incoming of appended) merged.push(createChapter(incoming, ctx));
+  // `classifyImport` already returned these in page order.
+  for (const incoming of newChapters) merged.push(createChapter(incoming, ctx));
   return merged;
 }
