@@ -73,6 +73,15 @@ const syllabusSchema = new mongoose.Schema(
       default: 'Published',
     },
     chapters: [chapterSchema],
+    // A tombstone. Deleting a built-in (generated) subject cannot remove a row that was
+    // never stored, so the delete is recorded as a row with this flag instead. Such a row
+    // is excluded from every read and suppresses the generated subject of the same name
+    // for that board and class, for admins and students alike. Unlike 'Draft', which only
+    // hides a subject from students, this is permanent: there is no restore in the UI.
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Admin',

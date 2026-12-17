@@ -125,10 +125,10 @@ const StudentManagement = () => {
               phone: created.phone || formData.phone,
               grade: created.classId || formData.classId,
               classId: created.classId || formData.classId,
-              section: created.section || formData.section || 'A',
-              rollNumber: created.rollNumber || formData.rollNumber || '101',
-              batch: created.batch || formData.batch || '2025-2026',
-              board: created.board || formData.board || 'CBSE',
+              section: created.section || formData.section || '',
+              rollNumber: created.rollNumber || formData.rollNumber || '',
+              batch: created.batch || formData.batch || '',
+              board: created.board || formData.board || '',
               joined: created.createdAt ? created.createdAt.split('T')[0] : formData.joined,
               status: created.status || formData.status || 'Active',
               dob: created.dob || formData.dob,
@@ -137,32 +137,22 @@ const StudentManagement = () => {
               parentName: created.parentName || formData.parentName,
               parentPhone: created.parentPhone || formData.parentPhone,
               photoUrl: created.photoUrl || formData.photoUrl,
-              emailVerified: created.emailVerified !== undefined ? created.emailVerified : true,
-              coursesEnrolled: 4,
-              assignmentsSubmitted: 0,
-              quizzesCompleted: 0,
-              averageScore: 100,
-              attendancePct: 100,
-              studyHours: 0,
-              certificatesEarned: 0
+              emailVerified: created.emailVerified !== undefined ? created.emailVerified : false,
+              coursesEnrolled: created.coursesEnrolled ?? 0,
+              assignmentsSubmitted: created.assignmentsSubmitted ?? 0,
+              quizzesCompleted: created.quizzesCompleted ?? 0,
+              averageScore: created.averageScore ?? 0,
+              attendancePct: created.attendancePct ?? 0,
+              studyHours: created.studyHours ?? 0,
+              certificatesEarned: created.certificatesEarned ?? 0
             };
             setStudents(prev => [newStudentObj, ...prev]);
           }
         } catch (e) {
           console.warn('Backend create error:', e.message);
-          const newStudentObj = {
-            id: `stu_new_${Date.now()}`,
-            ...formData,
-            grade: formData.classId,
-            coursesEnrolled: 4,
-            assignmentsSubmitted: 0,
-            quizzesCompleted: 0,
-            averageScore: 100,
-            attendancePct: 100,
-            studyHours: 0,
-            certificatesEarned: 0
-          };
-          setStudents(prev => [newStudentObj, ...prev]);
+          // The server rejected the create, so nothing was stored. Surface the
+          // failure instead of showing a student that does not exist.
+          throw e;
         }
 
         toast.success(`Student "${formData.name}" enrolled successfully.`, 'Student Enrolled');
@@ -205,6 +195,11 @@ const StudentManagement = () => {
     const { type, student } = accessControl;
     if (!student) return;
 
+    if (type === 'reset-password' && !payload) {
+      toast.error('Enter or generate a password before resetting.', 'Password Required');
+      return;
+    }
+
     setIsLoading(true);
     try {
       if (type === 'delete') {
@@ -216,8 +211,7 @@ const StudentManagement = () => {
         }
         toast.success(`Student "${student.name}" permanently deleted.`, 'Student Removed');
       } else if (type === 'reset-password') {
-        const pass = payload || 'Study123!';
-        try { await studentService.resetStudentPassword(student.id, pass); } catch(e){}
+        await studentService.resetStudentPassword(student.id, payload);
         toast.success(`Temporary password reset for ${student.name}.`, 'Password Reset');
       } else if (type === 'suspend') {
         try { await studentService.updateStudentStatus(student.id, 'Suspended'); } catch(e){}

@@ -4,6 +4,7 @@ import { Search, Plus, Edit2, Trash2, X, BookOpen, CheckCircle, Archive, Globe }
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import { ROUTES } from '../../../../../src/config/routes';
 import syllabusManagementService from '../../../../../src/models/services/syllabusManagementService';
+import { ACADEMIC_SESSIONS } from '../../../../../src/config/constants';
 import styles from './SyllabusContentManagement.module.css';
 
 import SyllabusManagement from '../../../../../src/views/pages/admin/SyllabusManagement/SyllabusManagement';
@@ -36,7 +37,7 @@ const GlobalSyllabusManagement = () => {
 
   const [formData, setFormData] = useState({
     name: '',
-    academicYear: '2025-2026',
+    academicYear: ACADEMIC_SESSIONS[1],
     description: '',
     status: 'Published',
     effectiveDate: new Date().toISOString().split('T')[0]
@@ -62,7 +63,7 @@ const GlobalSyllabusManagement = () => {
     setCurrentItem(null);
     setFormData({
       name: '',
-      academicYear: '2025-2026',
+      academicYear: ACADEMIC_SESSIONS[1],
       description: '',
       status: 'Published',
       effectiveDate: new Date().toISOString().split('T')[0]
@@ -74,7 +75,7 @@ const GlobalSyllabusManagement = () => {
     setCurrentItem(item);
     setFormData({
       name: item.name,
-      academicYear: item.academicYear || '2025-2026',
+      academicYear: item.academicYear || '',
       description: item.description || '',
       status: item.status || 'Published',
       effectiveDate: item.effectiveDate ? item.effectiveDate.split('T')[0] : new Date().toISOString().split('T')[0]
@@ -268,7 +269,7 @@ const GlobalSyllabusManagement = () => {
                 filteredItems.map(item => (
                   <tr key={item._id}>
                     <td className={styles.cellName}>{item.name}</td>
-                    <td><span className={styles.versionTag}>{item.academicYear}</span></td>
+                    <td><span className={styles.versionTag}>{item.academicYear || '—'}</span></td>
                     <td>{item.description || 'N/A'}</td>
                     <td>{item.effectiveDate ? new Date(item.effectiveDate).toLocaleDateString() : 'N/A'}</td>
                     <td>
@@ -317,7 +318,7 @@ const GlobalSyllabusManagement = () => {
                     className={styles.formInput}
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="e.g. CBSE Master Syllabus 2025-2026"
+                    placeholder="e.g. Master Syllabus"
                   />
                 </div>
 
@@ -329,9 +330,9 @@ const GlobalSyllabusManagement = () => {
                       value={formData.academicYear}
                       onChange={(e) => setFormData({ ...formData, academicYear: e.target.value })}
                     >
-                      <option value="2025-2026">2025-2026</option>
-                      <option value="2024-2025">2024-2025</option>
-                      <option value="2023-2024">2023-2024</option>
+                      {ACADEMIC_SESSIONS.map(session => (
+                        <option key={session} value={session}>{session}</option>
+                      ))}
                     </select>
                   </div>
 

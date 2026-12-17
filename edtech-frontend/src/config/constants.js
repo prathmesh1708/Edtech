@@ -27,6 +27,12 @@ export const CLASSES = [
   { id: 12, name: 'Class 12', label: '12th' },
 ];
 
+// Academic sessions, derived from the current date so the list never goes stale.
+export const ACADEMIC_SESSIONS = (() => {
+  const year = new Date().getFullYear();
+  return [1, 0, -1, -2].map((offset) => `${year + offset}-${year + offset + 1}`);
+})();
+
 // Education Boards
 export const BOARDS = [
   { id: 'cbse', name: 'CBSE', fullName: 'Central Board of Secondary Education', type: 'national' },

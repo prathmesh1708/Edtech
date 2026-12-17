@@ -23,8 +23,8 @@ const ChapterManagement = () => {
     chapterName: '',
     chapterNumber: 1,
     subject: 'Mathematics',
-    board: 'CBSE',
-    classId: 'Class 10',
+    board: '',
+    classId: '',
     description: '',
     learningObjectives: '',
     estimatedStudyTime: '4 Hours',
@@ -58,8 +58,8 @@ const ChapterManagement = () => {
       chapterName: '',
       chapterNumber: chapters.length + 1,
       subject: subjects[0]?.subjectName || 'Mathematics',
-      board: 'CBSE',
-      classId: 'Class 10',
+      board: '',
+      classId: '',
       description: '',
       learningObjectives: '',
       estimatedStudyTime: '4 Hours',
@@ -75,8 +75,8 @@ const ChapterManagement = () => {
       chapterName: item.chapterName,
       chapterNumber: item.chapterNumber || 1,
       subject: item.subject || 'Mathematics',
-      board: item.board || 'CBSE',
-      classId: item.classId || 'Class 10',
+      board: item.board || '',
+      classId: item.classId || '',
       description: item.description || '',
       learningObjectives: item.learningObjectives || '',
       estimatedStudyTime: item.estimatedStudyTime || '4 Hours',
@@ -125,6 +125,17 @@ const ChapterManagement = () => {
       setIsLoading(false);
     }
   };
+
+  const subjectOptions = React.useMemo(() => {
+    const names = new Set(['Mathematics', 'Physics', 'Chemistry', 'Biology', 'English Literature', 'Science', 'Social Science', 'Hindi', 'English']);
+    subjects.forEach((sub) => {
+      if (sub.subjectName) names.add(sub.subjectName);
+    });
+    chapters.forEach((ch) => {
+      if (ch.subject) names.add(ch.subject);
+    });
+    return Array.from(names);
+  }, [subjects, chapters]);
 
   const filteredItems = chapters.filter(c => {
     const matchesSearch = c.chapterName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -200,11 +211,9 @@ const ChapterManagement = () => {
               onChange={(e) => setSelectedSubject(e.target.value)}
             >
               <option value="All">All Subjects</option>
-              <option value="Mathematics">Mathematics</option>
-              <option value="Physics">Physics</option>
-              <option value="Chemistry">Chemistry</option>
-              <option value="Biology">Biology</option>
-              <option value="English Literature">English Literature</option>
+              {subjectOptions.map(name => (
+                <option key={name} value={name}>{name}</option>
+              ))}
             </select>
 
             <select 
@@ -327,11 +336,9 @@ const ChapterManagement = () => {
                       value={formData.subject}
                       onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
                     >
-                      <option value="Mathematics">Mathematics</option>
-                      <option value="Physics">Physics</option>
-                      <option value="Chemistry">Chemistry</option>
-                      <option value="Biology">Biology</option>
-                      <option value="English Literature">English Literature</option>
+                      {subjectOptions.map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -343,6 +350,7 @@ const ChapterManagement = () => {
                         value={formData.board}
                         onChange={(e) => setFormData({ ...formData, board: e.target.value })}
                       >
+                        <option value="">Select board</option>
                         <optgroup label="State Boards">
                           {STATE_BOARDS.map(sb => (
                             <option key={sb.id} value={sb.name}>{sb.name} ({sb.state})</option>
@@ -360,7 +368,8 @@ const ChapterManagement = () => {
                         value={formData.classId}
                         onChange={(e) => setFormData({ ...formData, classId: e.target.value })}
                       >
-                        {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
+                        <option value="">Select class</option>
+                      {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
                           <option key={cls} value={cls}>{cls}</option>
                         ))}
                       </select>

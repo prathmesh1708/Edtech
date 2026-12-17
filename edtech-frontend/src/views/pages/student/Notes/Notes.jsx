@@ -19,6 +19,7 @@ import {
   Check
 } from 'lucide-react';
 import { useAuth } from '../../../../models/context/AuthContext';
+import { resolveBoardInfo } from '../../../../config/constants';
 import useContentController from '../../../../controllers/useContentController';
 import syllabusManagementService from '../../../../models/services/syllabusManagementService';
 import Button from '../../../components/common/Button/Button';
@@ -649,9 +650,11 @@ const Notes = () => {
           }
         }
 
-        // Strict Board Filter: match student board or 'all'
+        // Normalized Board Filter: match student board ('state-mp' == 'MP Board') or 'all'
         if (m.board && String(m.board).toLowerCase() !== 'all') {
-          if (String(m.board).toLowerCase() !== studentBoardStr.toLowerCase()) {
+          const matBoard = resolveBoardInfo(m.board);
+          const stuBoard = resolveBoardInfo(studentBoardStr);
+          if (matBoard.id !== stuBoard.id && String(m.board).toLowerCase() !== studentBoardStr.toLowerCase()) {
             return false;
           }
         }
@@ -668,12 +671,13 @@ const Notes = () => {
       });
 
       const liveChapters = relevantLiveItems
-        .filter(m => m.materialType === 'PDF Notes' || m.materialType === 'Documents' || m.materialType === 'PPT' || m.materialType === 'Assignments')
+        .filter(m => ['PDF Notes', 'Documents', 'PPT', 'Assignments'].includes(m.materialType))
         .map(m => ({
           id: m._id || m.id,
           subjectName: m.subject || 'Admin Asset',
           subjectColor: '#2563EB',
           title: m.materialTitle,
+          fileUrl: m.fileUrl || '',
           description: `${m.chapter || 'Chapter Material'} • ${m.board || studentBoardStr} Class ${m.classId || studentClassNum}`,
           digitalMaterial: m.description || 'Verified study document provided by platform admin.',
           topics: [
@@ -696,11 +700,12 @@ const Notes = () => {
         }));
 
       const liveDownloads = relevantLiveItems
-        .filter(m => m.materialType === 'Worksheets' || m.materialType === 'Sample Papers' || m.materialType === 'PPT')
+        .filter(m => ['Worksheets', 'Sample Papers', 'Previous Year Papers', 'Quizzes', 'PPT', 'Images', 'Audio'].includes(m.materialType))
         .map(m => ({
           id: m._id || m.id,
           subjectName: m.subject || 'Admin Asset',
           title: m.materialTitle,
+          fileUrl: m.fileUrl || '',
           description: m.description || `Official ${m.materialType} resource for ${m.subject}`,
           fileSize: m.fileSize || '2.5 MB',
           fileType: m.materialType,

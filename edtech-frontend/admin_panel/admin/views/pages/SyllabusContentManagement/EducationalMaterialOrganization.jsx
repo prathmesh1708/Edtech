@@ -29,8 +29,8 @@ const EducationalMaterialOrganization = () => {
     fileUrl: '',
     fileSize: '2.5 MB',
     description: '',
-    board: 'CBSE',
-    classId: 'Class 10',
+    board: '',
+    classId: '',
     subject: 'Mathematics',
     chapter: 'Chapter 1: Real Numbers',
     tagsStr: 'NCERT, Exam Prep',
@@ -64,8 +64,8 @@ const EducationalMaterialOrganization = () => {
       fileUrl: '',
       fileSize: '2.5 MB',
       description: '',
-      board: 'CBSE',
-      classId: 'Class 10',
+      board: '',
+      classId: '',
       subject: 'Mathematics',
       chapter: 'Chapter 1: Real Numbers',
       tagsStr: 'NCERT, Solutions',
@@ -85,8 +85,8 @@ const EducationalMaterialOrganization = () => {
       fileUrl: item.fileUrl || '',
       fileSize: item.fileSize || '2.5 MB',
       description: item.description || '',
-      board: item.board || 'CBSE',
-      classId: item.classId || 'Class 10',
+      board: item.board || '',
+      classId: item.classId || '',
       subject: item.subject || 'Mathematics',
       chapter: item.chapter || 'Chapter 1: Real Numbers',
       tagsStr: (item.tags || []).join(', '),
@@ -398,6 +398,7 @@ const EducationalMaterialOrganization = () => {
                         value={formData.board}
                         onChange={(e) => setFormData({ ...formData, board: e.target.value })}
                       >
+                        <option value="">Select board</option>
                         <optgroup label="State Boards">
                           {STATE_BOARDS.map(sb => (
                             <option key={sb.id} value={sb.name}>{sb.name} ({sb.state})</option>
@@ -415,7 +416,8 @@ const EducationalMaterialOrganization = () => {
                         value={formData.classId}
                         onChange={(e) => setFormData({ ...formData, classId: e.target.value })}
                       >
-                        {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
+                        <option value="">Select class</option>
+                      {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
                           <option key={cls} value={cls}>{cls}</option>
                         ))}
                       </select>

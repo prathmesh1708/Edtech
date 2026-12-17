@@ -15,15 +15,17 @@ import styles from './Profile.module.css';
 
 const Profile = () => {
   const { user, updateProfile } = useAuth();
+  // Every value comes from the signed-in admin account or from what this admin
+  // has saved; nothing is pre-filled with sample details.
   const [profile, setProfile] = useState({
-    name: user?.name || 'Admin User',
-    email: user?.email || 'admin@studywisely.in',
-    phone: user?.phone || '+91 98765 43219',
-    role: user?.role || 'Super Admin',
-    location: 'Mumbai, India',
-    joined: '2026-06-01',
-    bio: 'Lead educational administrator overseeing platform content, syllabus definitions, and teacher onboarding schedules.',
-    emailAlerts: true
+    name: user?.name || '',
+    email: user?.email || '',
+    phone: user?.phone || '',
+    role: user?.role || '',
+    location: '',
+    joined: user?.createdAt ? user.createdAt.split('T')[0] : '',
+    bio: '',
+    emailAlerts: false
   });
 
   const toast = useToast();
@@ -32,10 +34,11 @@ const Profile = () => {
   useEffect(() => {
     const saved = localStorage.getItem('admin_profile');
     const defaultData = {
-      name: user?.name || 'Admin User',
-      email: user?.email || 'admin@studywisely.in',
-      phone: user?.phone || '+91 98765 43219',
-      role: user?.role || 'Super Admin'
+      name: user?.name || '',
+      email: user?.email || '',
+      phone: user?.phone || '',
+      role: user?.role || '',
+      joined: user?.createdAt ? user.createdAt.split('T')[0] : ''
     };
     if (saved) {
       setProfile(prev => ({
@@ -140,25 +143,25 @@ const Profile = () => {
               {getInitials(profile.name)}
             </div>
             <h2 className={styles.summaryName}>{profile.name}</h2>
-            <span className={styles.summaryRole}>{profile.role}</span>
+            <span className={styles.summaryRole}>{profile.role || 'Administrator'}</span>
           </div>
 
           <div className={styles.metaList}>
             <div className={styles.metaItem}>
               <Mail className={styles.metaIcon} size={16} />
-              <span>{profile.email}</span>
+              <span>{profile.email || '—'}</span>
             </div>
             <div className={styles.metaItem}>
               <Phone className={styles.metaIcon} size={16} />
-              <span>{profile.phone}</span>
+              <span>{profile.phone || '—'}</span>
             </div>
             <div className={styles.metaItem}>
               <MapPin className={styles.metaIcon} size={16} />
-              <span>{profile.location}</span>
+              <span>{profile.location || '—'}</span>
             </div>
             <div className={styles.metaItem}>
               <Calendar className={styles.metaIcon} size={16} />
-              <span>Joined {formatDate(profile.joined)}</span>
+              <span>{profile.joined ? `Joined ${formatDate(profile.joined)}` : 'Join date not set'}</span>
             </div>
           </div>
         </div>
@@ -187,9 +190,10 @@ const Profile = () => {
               <select 
                 name="role"
                 className={styles.formSelect}
-                value={profile.role || 'Super Admin'}
+                value={profile.role || ''}
                 onChange={handleInputChange}
               >
+                <option value="">Select role</option>
                 <option value="Super Admin">Super Admin</option>
                 <option value="Moderator">Moderator</option>
                 <option value="Content Creator">Content Creator</option>

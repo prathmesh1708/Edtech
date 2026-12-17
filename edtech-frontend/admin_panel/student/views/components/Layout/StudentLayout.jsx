@@ -4,6 +4,7 @@ import { Home, LogOut, Settings, Bell, BookOpen, FileText, Trash2, X, Library, B
 import Logo from '../../../../../src/views/components/common/Logo/Logo';
 import { ROUTES } from '../../../../../src/config/routes';
 import { useAuth } from '../../../../../src/models/context/AuthContext';
+import { studentPortalRedirect } from '../../../../../src/models/auth/portalAccess';
 import Avatar from '../../../../../src/views/components/common/Avatar/Avatar';
 import Button from '../../../../../src/views/components/common/Button/Button';
 import { API_BASE_URL } from '../../../../../src/config/constants';
@@ -31,6 +32,7 @@ const BOTTOM_NAV_ITEMS = MENU_ITEMS.filter(
 
 const StudentLayout = () => {
   const { user, logout, loading, isAuthenticated } = useAuth();
+  const redirectTo = studentPortalRedirect({ isAuthenticated, role: user?.role });
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -47,6 +49,11 @@ const StudentLayout = () => {
   const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
+    // Nothing to poll while the session is being sent elsewhere: these are the
+    // signed-in student's notifications, and the effect still runs on the render
+    // that returns <Navigate>.
+    if (redirectTo) return undefined;
+
     const fetchNotifications = async () => {
       try {
         const res = await fetch(`${API_BASE_URL}/notifications/user`, { headers: authHeaders() });
@@ -62,7 +69,7 @@ const StudentLayout = () => {
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 10000);
     return () => clearInterval(interval);
-  }, [user]);
+  }, [user, redirectTo]);
 
   if (loading) {
     return (
@@ -72,12 +79,15 @@ const StudentLayout = () => {
     );
   }
 
-  if (!isAuthenticated) {
-    return <Navigate to={ROUTES.LOGIN} replace />;
+  // Signed out -> login; signed in as an admin -> the admin console. Without the
+  // role check the admin's own name and avatar render in the student portal.
+  if (redirectTo) {
+    return <Navigate to={redirectTo} replace />;
   }
 
-  // Temporary mock user if not logged in
-  const currentUser = user || { name: 'Aarav Sharma', classId: '10', board: 'CBSE', email: 'aarav.sharma@gmail.com' };
+  // Past the isAuthenticated guard above there is always a signed-in user; the
+  // empty object only keeps property reads safe while the context settles.
+  const currentUser = user || {};
 
   // Calculate unread count
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -319,7 +329,9 @@ const StudentLayout = () => {
               >
                 <div className={styles.userMeta}>
                   <span className={styles.userName}>{currentUser.name}</span>
-                  <span className={styles.userClass}>Class {currentUser.classId}th • {currentUser.board?.toUpperCase() || 'CBSE'}</span>
+                  <span className={styles.userClass}>
+                    {[currentUser.classId && `Class ${currentUser.classId}`, currentUser.board?.toUpperCase()].filter(Boolean).join(' • ')}
+                  </span>
                 </div>
                 <Avatar name={currentUser.name} size="md" />
               </div>

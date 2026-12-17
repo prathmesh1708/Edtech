@@ -3,6 +3,7 @@ import {
   registerUser,
   loginUser,
   getUserProfile,
+  updateUserProfile,
   saveFcmToken,
   removeFcmToken,
   sendOTP,
@@ -19,6 +20,7 @@ router.post('/login', authIpLimit, authAccountLimit, loginUser);
 router.post('/send-otp', authIpLimit, authAccountLimit, sendOTP);
 router.post('/verify-otp', authIpLimit, authAccountLimit, verifyOTP);
 router.get('/profile', protect, getUserProfile);
+router.put('/profile', protect, updateUserProfile);
 
 router.post('/fcm-token', protect, saveFcmToken);
 router.delete('/fcm-token', protect, removeFcmToken);

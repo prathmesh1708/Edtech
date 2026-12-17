@@ -1,33 +1,30 @@
+import mongoose from 'mongoose';
 import SubscriptionPlan from '../models/SubscriptionPlan.js';
-
-const DEFAULT_PLANS_SEED = [
-  { id: 'PLAN001', name: 'Basic All-Access Pass', targetClass: 'All Classes', targetSubject: 'All Subjects', price: 999, duration: 'Monthly', features: 'Access to Core Syllabus, 10 Mock Tests, Basic Doubt Solving', status: 'Active', subscribers: 2 },
-  { id: 'PLAN002', name: 'Class 10 Math Mastery', targetClass: 'Class 10', targetSubject: 'Mathematics', price: 1499, duration: 'Quarterly', features: 'Access to Class 10 Math Syllabus, Unlimited Mock Tests, 24/7 AI Tutor', status: 'Active', subscribers: 2 },
-  { id: 'PLAN003', name: 'Class 12 Physics Pro', targetClass: 'Class 12', targetSubject: 'Physics', price: 2999, duration: 'Yearly', features: 'Personal Live Mentorship, Dedicated Physics Teacher, Custom Study Kits', status: 'Active', subscribers: 1 },
-  { id: 'PLAN004', name: 'Class 9 Science Special', targetClass: 'Class 9', targetSubject: 'Science', price: 1199, duration: 'Quarterly', features: 'Physics, Chemistry & Biology Modules, Interactive Quizzes, Doubt Support', status: 'Active', subscribers: 3 }
-];
 
 let DEFAULT_SUBJECT_PRICING = {
   perSubjectMonthly: 499,
   perSubjectQuarterly: 1299,
-  perSubjectYearly: 3999
+  perSubjectYearly: 3999,
+  quarterlyDiscount: 10,
+  yearlyDiscount: 20,
 };
 
-export const getSubscriptionPlans = async (req, res) => {
+export const getSubscriptionPlans = async (req, res, next) => {
   try {
-    const plans = await SubscriptionPlan.find({ status: 'Active' }).sort({ createdAt: -1 });
-    if (plans.length > 0) {
-      return res.json(plans);
-    }
-    return res.json(DEFAULT_PLANS_SEED);
+    const filter = req.query.all === 'true' ? {} : { status: 'Active' };
+    const plans = await SubscriptionPlan.find(filter).sort({ createdAt: -1 });
+    return res.json(plans);
   } catch (err) {
-    res.json(DEFAULT_PLANS_SEED);
+    next(err);
   }
 };
 
-export const createSubscriptionPlan = async (req, res) => {
+export const createSubscriptionPlan = async (req, res, next) => {
   try {
     const { name, targetClass, targetSubject, price, duration, features, status } = req.body;
+    if (!name || price === undefined) {
+      return res.status(400).json({ message: 'Plan name and price are required' });
+    }
     const plan = await SubscriptionPlan.create({
       name,
       targetClass: targetClass || 'All Classes',
@@ -39,24 +36,63 @@ export const createSubscriptionPlan = async (req, res) => {
     });
     res.status(201).json(plan);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    next(err);
+  }
+};
+
+export const updateSubscriptionPlan = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(404).json({ message: 'Subscription plan not found' });
+    }
+    const plan = await SubscriptionPlan.findById(id);
+    if (!plan) {
+      return res.status(404).json({ message: 'Subscription plan not found' });
+    }
+    const { name, targetClass, targetSubject, price, duration, features, status } = req.body;
+    if (name !== undefined) plan.name = name;
+    if (targetClass !== undefined) plan.targetClass = targetClass;
+    if (targetSubject !== undefined) plan.targetSubject = targetSubject;
+    if (price !== undefined) plan.price = Number(price) || 0;
+    if (duration !== undefined) plan.duration = duration;
+    if (features !== undefined) plan.features = features;
+    if (status !== undefined) plan.status = status;
+
+    res.json(await plan.save());
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteSubscriptionPlan = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(404).json({ message: 'Subscription plan not found' });
+    }
+    const plan = await SubscriptionPlan.findByIdAndDelete(id);
+    if (!plan) {
+      return res.status(404).json({ message: 'Subscription plan not found' });
+    }
+    res.json({ message: 'Subscription plan deleted', id });
+  } catch (err) {
+    next(err);
   }
 };
 
 export const getSubjectPricing = async (req, res) => {
-  try {
-    res.json(DEFAULT_SUBJECT_PRICING);
-  } catch (err) {
-    res.json(DEFAULT_SUBJECT_PRICING);
-  }
+  res.json(DEFAULT_SUBJECT_PRICING);
 };
 
 export const updateSubjectPricing = async (req, res) => {
   try {
-    const { perSubjectMonthly, perSubjectQuarterly, perSubjectYearly } = req.body;
-    if (perSubjectMonthly) DEFAULT_SUBJECT_PRICING.perSubjectMonthly = Number(perSubjectMonthly);
-    if (perSubjectQuarterly) DEFAULT_SUBJECT_PRICING.perSubjectQuarterly = Number(perSubjectQuarterly);
-    if (perSubjectYearly) DEFAULT_SUBJECT_PRICING.perSubjectYearly = Number(perSubjectYearly);
+    const { perSubjectMonthly, perSubjectQuarterly, perSubjectYearly, quarterlyDiscount, yearlyDiscount } = req.body;
+    if (perSubjectMonthly !== undefined) DEFAULT_SUBJECT_PRICING.perSubjectMonthly = Number(perSubjectMonthly);
+    if (perSubjectQuarterly !== undefined) DEFAULT_SUBJECT_PRICING.perSubjectQuarterly = Number(perSubjectQuarterly);
+    if (perSubjectYearly !== undefined) DEFAULT_SUBJECT_PRICING.perSubjectYearly = Number(perSubjectYearly);
+    if (quarterlyDiscount !== undefined) DEFAULT_SUBJECT_PRICING.quarterlyDiscount = Number(quarterlyDiscount);
+    if (yearlyDiscount !== undefined) DEFAULT_SUBJECT_PRICING.yearlyDiscount = Number(yearlyDiscount);
     res.json(DEFAULT_SUBJECT_PRICING);
   } catch (err) {
     res.status(500).json({ message: err.message });

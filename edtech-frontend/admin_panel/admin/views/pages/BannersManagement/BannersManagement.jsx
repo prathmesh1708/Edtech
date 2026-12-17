@@ -36,7 +36,7 @@ const BannersManagement = () => {
   // Form states
   const [formData, setFormData] = useState({
     title: '',
-    imageUrl: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=800&auto=format&fit=crop',
+    imageUrl: '',
     targeting: 'Prospective Students',
     scheduleType: 'Permanent',
     startDate: '',
@@ -70,7 +70,7 @@ const BannersManagement = () => {
   const resetForm = () => {
     setFormData({
       title: '',
-      imageUrl: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=800&auto=format&fit=crop',
+      imageUrl: '',
       targeting: 'Prospective Students',
       scheduleType: 'Permanent',
       startDate: '',

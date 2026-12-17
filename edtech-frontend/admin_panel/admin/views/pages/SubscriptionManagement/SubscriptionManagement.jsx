@@ -18,6 +18,8 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
+import subscriptionService from '../../../../../src/models/services/subscriptionService';
+import { SUBJECTS } from '../../../../../src/config/constants';
 import styles from './SubscriptionManagement.module.css';
 
 const CLASS_OPTIONS = [
@@ -31,37 +33,14 @@ const CLASS_OPTIONS = [
   'Class 12'
 ];
 
-const SUBJECT_OPTIONS = [
-  'All Subjects',
-  'Mathematics',
-  'Science',
-  'Physics',
-  'Chemistry',
-  'Biology',
-  'English',
-  'Social Science',
-  'Computer Science'
-];
-
-const initialPlans = [
-  { id: 'PLAN001', name: 'Basic All-Access Pass', targetClass: 'All Classes', targetSubject: 'All Subjects', price: 999, duration: 'Monthly', features: 'Access to Core Syllabus, 10 Mock Tests, Basic Doubt Solving', status: 'Active', subscribers: 2 },
-  { id: 'PLAN002', name: 'Class 10 Math Mastery', targetClass: 'Class 10', targetSubject: 'Mathematics', price: 1499, duration: 'Quarterly', features: 'Access to Class 10 Math Syllabus, Unlimited Mock Tests, 24/7 AI Tutor', status: 'Active', subscribers: 2 },
-  { id: 'PLAN003', name: 'Class 12 Physics Pro', targetClass: 'Class 12', targetSubject: 'Physics', price: 2999, duration: 'Yearly', features: 'Personal Live Mentorship, Dedicated Physics Teacher, Custom Study Kits', status: 'Active', subscribers: 1 },
-  { id: 'PLAN004', name: 'Class 9 Science Special', targetClass: 'Class 9', targetSubject: 'Science', price: 1199, duration: 'Quarterly', features: 'Physics, Chemistry & Biology Modules, Interactive Quizzes, Doubt Support', status: 'Active', subscribers: 3 }
-];
-
-const initialSubscriptions = [
-  { id: 'SUB001', studentName: 'Rahul Sharma', planName: 'Class 12 Physics Pro', targetClass: 'Class 12', targetSubject: 'Physics', duration: 'Yearly', price: 2999, purchaseDate: '2026-06-10', expiryDate: '2027-06-10', status: 'Active' },
-  { id: 'SUB002', studentName: 'Priya Patel', planName: 'Class 10 Math Mastery', targetClass: 'Class 10', targetSubject: 'Mathematics', duration: 'Quarterly', price: 1499, purchaseDate: '2026-06-12', expiryDate: '2026-09-12', status: 'Active' },
-  { id: 'SUB003', studentName: 'Amit Kumar', planName: 'Basic All-Access Pass', targetClass: 'All Classes', targetSubject: 'All Subjects', duration: 'Monthly', price: 999, purchaseDate: '2026-05-15', expiryDate: '2026-06-15', status: 'Expired' },
-  { id: 'SUB004', studentName: 'Sneha Gupta', planName: 'Class 10 Math Mastery', targetClass: 'Class 10', targetSubject: 'Mathematics', duration: 'Quarterly', price: 1499, purchaseDate: '2026-06-18', expiryDate: '2026-09-18', status: 'Active' },
-  { id: 'SUB005', studentName: 'Rohan Singh', planName: 'Class 9 Science Special', targetClass: 'Class 9', targetSubject: 'Science', duration: 'Quarterly', price: 1199, purchaseDate: '2026-07-01', expiryDate: '2026-10-01', status: 'Pending' }
-];
+const SUBJECT_OPTIONS = ['All Subjects', ...SUBJECTS.map(s => s.name)];
 
 const SubscriptionManagement = () => {
   const [activeTab, setActiveTab] = useState('subscriptions'); // 'subscriptions' or 'plans'
-  const [subscriptions, setSubscriptions] = useState(initialSubscriptions);
-  const [plans, setPlans] = useState(initialPlans);
+  // Plans load from the API; student subscriptions are not exposed by the API
+  // yet, so the list starts empty rather than with sample subscribers.
+  const [subscriptions, setSubscriptions] = useState([]);
+  const [plans, setPlans] = useState([]);
 
   const [subjectPricing, setSubjectPricing] = useState(() => {
     const saved = localStorage.getItem('admin_subject_pricing');
@@ -91,9 +70,46 @@ const SubscriptionManagement = () => {
     return { quarterlyDiscount: 10, yearlyDiscount: 20 };
   });
 
-  const handleSaveCycleSettings = (e) => {
+  useEffect(() => {
+    let cancelled = false;
+    subscriptionService
+      .getPlans({ all: true })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.data)) {
+          setPlans(res.data.map((p) => ({ ...p, id: p._id || p.id })));
+        }
+      })
+      .catch(() => {});
+    subscriptionService
+      .getSubjectPricing()
+      .then((res) => {
+        if (!cancelled && res?.data) {
+          setSubjectPricing((prev) => ({ ...prev, ...res.data }));
+          if (res.data.quarterlyDiscount !== undefined || res.data.yearlyDiscount !== undefined) {
+            setCycleSettings({
+              quarterlyDiscount: res.data.quarterlyDiscount ?? 10,
+              yearlyDiscount: res.data.yearlyDiscount ?? 20,
+            });
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSaveCycleSettings = async (e) => {
     e.preventDefault();
     localStorage.setItem('admin_billing_cycle_settings', JSON.stringify(cycleSettings));
+    try {
+      await subscriptionService.updateSubjectPricing({
+        ...subjectPricing,
+        ...cycleSettings,
+      });
+    } catch (err) {
+      console.warn('Could not sync billing cycle discounts to backend:', err.message);
+    }
     toast.success('Global Billing Cycle Discounts updated successfully!', 'Settings Saved');
   };
 
@@ -212,10 +228,14 @@ const SubscriptionManagement = () => {
     const formattedId = `SUB${String(nextIdNum).padStart(3, '0')}`;
 
     const selectedPlan = plans.find(p => p.name === subFormData.planName);
-    const pricePaid = selectedPlan ? selectedPlan.price : 999;
-    const duration = selectedPlan ? selectedPlan.duration : 'Monthly';
-    const targetClass = selectedPlan ? (selectedPlan.targetClass || 'All Classes') : 'All Classes';
-    const targetSubject = selectedPlan ? (selectedPlan.targetSubject || 'All Subjects') : 'All Subjects';
+    if (!selectedPlan) {
+      toast.error('Select a subscription plan before saving.', 'Validation Error');
+      return;
+    }
+    const pricePaid = selectedPlan.price;
+    const duration = selectedPlan.duration;
+    const targetClass = selectedPlan.targetClass || 'All Classes';
+    const targetSubject = selectedPlan.targetSubject || 'All Subjects';
 
     const newSub = {
       id: formattedId,
@@ -231,7 +251,7 @@ const SubscriptionManagement = () => {
     // Increment plan subscriber count
     if (selectedPlan) {
       setPlans(prevPlans =>
-        prevPlans.map(p => p.id === selectedPlan.id ? { ...p, subscribers: p.subscribers + 1 } : p)
+        prevPlans.map(p => p.id === selectedPlan.id ? { ...p, subscribers: (p.subscribers || 0) + 1 } : p)
       );
     }
 
@@ -260,17 +280,21 @@ const SubscriptionManagement = () => {
     }
 
     const selectedPlan = plans.find(p => p.name === subFormData.planName);
-    const pricePaid = selectedPlan ? selectedPlan.price : 999;
-    const duration = selectedPlan ? selectedPlan.duration : 'Monthly';
-    const targetClass = selectedPlan ? (selectedPlan.targetClass || 'All Classes') : 'All Classes';
-    const targetSubject = selectedPlan ? (selectedPlan.targetSubject || 'All Subjects') : 'All Subjects';
+    if (!selectedPlan) {
+      toast.error('Select a subscription plan before saving.', 'Validation Error');
+      return;
+    }
+    const pricePaid = selectedPlan.price;
+    const duration = selectedPlan.duration;
+    const targetClass = selectedPlan.targetClass || 'All Classes';
+    const targetSubject = selectedPlan.targetSubject || 'All Subjects';
 
     // Adjust subscriber counts if plan changed
     if (currentSub.planName !== subFormData.planName) {
       setPlans(prevPlans =>
         prevPlans.map(p => {
-          if (p.name === currentSub.planName) return { ...p, subscribers: Math.max(0, p.subscribers - 1) };
-          if (p.name === subFormData.planName) return { ...p, subscribers: p.subscribers + 1 };
+          if (p.name === currentSub.planName) return { ...p, subscribers: Math.max(0, (p.subscribers || 0) - 1) };
+          if (p.name === subFormData.planName) return { ...p, subscribers: (p.subscribers || 0) + 1 };
           return p;
         })
       );
@@ -301,7 +325,7 @@ const SubscriptionManagement = () => {
 
     // Decrement plan subscriber count
     setPlans(prevPlans =>
-      prevPlans.map(p => p.name === currentSub.planName ? { ...p, subscribers: Math.max(0, p.subscribers - 1) } : p)
+      prevPlans.map(p => p.name === currentSub.planName ? { ...p, subscribers: Math.max(0, (p.subscribers || 0) - 1) } : p)
     );
 
     setIsDeleteSubModalOpen(false);
@@ -310,18 +334,14 @@ const SubscriptionManagement = () => {
   };
 
   // Plan Handlers
-  const handleAddPlanSubmit = (e) => {
+  const handleAddPlanSubmit = async (e) => {
     e.preventDefault();
     if (!planFormData.name || !planFormData.price) {
       toast.error('Plan name and price are required.', 'Validation Error');
       return;
     }
 
-    const nextIdNum = Math.max(...plans.map(p => parseInt(p.id.replace('PLAN', '')) || 0), 0) + 1;
-    const formattedId = `PLAN${String(nextIdNum).padStart(3, '0')}`;
-
-    const newPlan = {
-      id: formattedId,
+    const payload = {
       name: planFormData.name,
       targetClass: planFormData.targetClass || 'All Classes',
       targetSubject: planFormData.targetSubject || 'All Subjects',
@@ -329,13 +349,18 @@ const SubscriptionManagement = () => {
       duration: planFormData.duration,
       features: planFormData.features,
       status: planFormData.status,
-      subscribers: 0
     };
 
-    setPlans(prev => [...prev, newPlan]);
-    setIsAddPlanModalOpen(false);
-    resetPlanForm();
-    toast.success(`Plan "${newPlan.name}" for ${newPlan.targetClass} (${newPlan.targetSubject}) created.`, 'Plan Created');
+    try {
+      const res = await subscriptionService.createPlan(payload);
+      const saved = { ...res.data, id: res.data._id || res.data.id };
+      setPlans(prev => [saved, ...prev]);
+      setIsAddPlanModalOpen(false);
+      resetPlanForm();
+      toast.success(`Plan "${saved.name}" for ${saved.targetClass} (${saved.targetSubject}) created.`, 'Plan Created');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to save plan to server.', 'Error');
+    }
   };
 
   const handleEditPlanClick = (plan) => {
@@ -352,23 +377,29 @@ const SubscriptionManagement = () => {
     setIsEditPlanModalOpen(true);
   };
 
-  const handleEditPlanSubmit = (e) => {
+  const handleEditPlanSubmit = async (e) => {
     e.preventDefault();
     if (!planFormData.name || !planFormData.price) {
       toast.error('Plan name and price are required.', 'Validation Error');
       return;
     }
 
-    setPlans(prev =>
-      prev.map(p => p.id === currentPlan.id ? {
-        ...p,
-        ...planFormData,
-        price: parseFloat(planFormData.price)
-      } : p)
-    );
-    setIsEditPlanModalOpen(false);
-    resetPlanForm();
-    toast.success(`Plan "${planFormData.name}" updated successfully.`, 'Plan Updated');
+    const targetId = currentPlan._id || currentPlan.id;
+    const payload = {
+      ...planFormData,
+      price: parseFloat(planFormData.price)
+    };
+
+    try {
+      const res = await subscriptionService.updatePlan(targetId, payload);
+      const saved = { ...res.data, id: res.data._id || res.data.id };
+      setPlans(prev => prev.map(p => (p._id || p.id) === targetId ? saved : p));
+      setIsEditPlanModalOpen(false);
+      resetPlanForm();
+      toast.success(`Plan "${planFormData.name}" updated successfully.`, 'Plan Updated');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to update plan on server.', 'Error');
+    }
   };
 
   const handleDeletePlanClick = (plan) => {
@@ -376,11 +407,17 @@ const SubscriptionManagement = () => {
     setIsDeletePlanModalOpen(true);
   };
 
-  const handleDeletePlanConfirm = () => {
-    setPlans(prev => prev.filter(p => p.id !== currentPlan.id));
-    setIsDeletePlanModalOpen(false);
-    toast.success(`Plan "${currentPlan.name}" has been deleted.`, 'Plan Deleted');
-    setCurrentPlan(null);
+  const handleDeletePlanConfirm = async () => {
+    const targetId = currentPlan._id || currentPlan.id;
+    try {
+      await subscriptionService.deletePlan(targetId);
+      setPlans(prev => prev.filter(p => (p._id || p.id) !== targetId));
+      setIsDeletePlanModalOpen(false);
+      toast.success(`Plan "${currentPlan.name}" has been deleted.`, 'Plan Deleted');
+      setCurrentPlan(null);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to delete plan from server.', 'Error');
+    }
   };
 
   // Helper date formatting
@@ -755,7 +792,7 @@ const SubscriptionManagement = () => {
 
                   <div className={styles.planStats}>
                     <span className={styles.planStatLabel}>Active Members:</span>
-                    <span className={styles.planStatValue}>{plan.subscribers}</span>
+                    <span className={styles.planStatValue}>{plan.subscribers ?? 0}</span>
                   </div>
 
                   <hr className={styles.planDivider} />
@@ -880,7 +917,7 @@ const SubscriptionManagement = () => {
                     type="text"
                     name="studentName"
                     required
-                    placeholder="e.g. Rahul Sharma"
+                    placeholder="Student's full name"
                     className={styles.formInput}
                     value={subFormData.studentName}
                     onChange={handleSubInputChange}
@@ -895,6 +932,7 @@ const SubscriptionManagement = () => {
                     value={subFormData.planName}
                     onChange={handleSubInputChange}
                   >
+                    <option value="">Select a plan</option>
                     {plans.filter(p => p.status === 'Active').map(p => (
                       <option key={p.id} value={p.name}>{p.name} (₹{p.price} / {p.duration})</option>
                     ))}
@@ -1342,7 +1380,7 @@ const SubscriptionManagement = () => {
             <div className={styles.modalBody}>
               <p>Are you sure you want to completely delete the plan <strong>{currentPlan?.name}</strong>?</p>
               <p style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--text-xs)' }}>
-                This plan currently has <strong>{currentPlan?.subscribers}</strong> active subscribers.
+                This plan currently has <strong>{currentPlan?.subscribers ?? 0}</strong> active subscribers.
               </p>
             </div>
             <div className={styles.modalFooter}>

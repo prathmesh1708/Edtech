@@ -1,28 +1,34 @@
 import React, { useState, useEffect } from 'react';
 import { X, Upload, Eye, EyeOff, RefreshCw, User, Mail, Phone, Calendar, MapPin, ShieldCheck, BookOpen, Hash } from 'lucide-react';
+import { ACADEMIC_SESSIONS } from '../../../../../../src/config/constants';
 import styles from '../StudentManagement.module.css';
+
+const EMPTY_FORM = {
+  name: '',
+  email: '',
+  phone: '',
+  password: '',
+  studentId: '',
+  dob: '',
+  gender: '',
+  address: '',
+  parentName: '',
+  parentPhone: '',
+  classId: '',
+  section: '',
+  rollNumber: '',
+  batch: '',
+  board: '',
+  joined: '',
+  status: 'Active',
+  photoUrl: '',
+  emailVerified: false
+};
 
 const AddEditStudentModal = ({ isOpen, onClose, onSave, student = null, isLoading = false }) => {
   const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    password: '',
-    studentId: '',
-    dob: '',
-    gender: 'Male',
-    address: '',
-    parentName: '',
-    parentPhone: '',
-    classId: 'Class 10',
-    section: 'A',
-    rollNumber: '',
-    batch: '2025-2026',
-    board: 'CBSE',
-    joined: new Date().toISOString().split('T')[0],
-    status: 'Active',
-    photoUrl: '',
-    emailVerified: true
+    ...EMPTY_FORM,
+    joined: new Date().toISOString().split('T')[0]
   });
 
   const [showPassword, setShowPassword] = useState(false);
@@ -37,16 +43,16 @@ const AddEditStudentModal = ({ isOpen, onClose, onSave, student = null, isLoadin
         phone: student.phone || '',
         password: '',
         studentId: student.studentId || student.displayId || '',
-        dob: student.dob || '2008-05-15',
-        gender: student.gender || 'Male',
-        address: student.address || '123 Academic Way, Education City',
-        parentName: student.parentName || 'Robert Smith',
-        parentPhone: student.parentPhone || '+1 (555) 987-6543',
-        classId: student.classId || student.grade || 'Class 10',
-        section: student.section || 'A',
-        rollNumber: student.rollNumber || '104',
-        batch: student.batch || '2025-2026',
-        board: student.board || 'CBSE',
+        dob: student.dob || '',
+        gender: student.gender || '',
+        address: student.address || '',
+        parentName: student.parentName || '',
+        parentPhone: student.parentPhone || '',
+        classId: student.classId || student.grade || '',
+        section: student.section || '',
+        rollNumber: student.rollNumber || '',
+        batch: student.batch || '',
+        board: student.board || '',
         joined: student.joined ? student.joined.split('T')[0] : new Date().toISOString().split('T')[0],
         status: student.status || 'Active',
         photoUrl: student.photoUrl || '',
@@ -54,13 +60,22 @@ const AddEditStudentModal = ({ isOpen, onClose, onSave, student = null, isLoadin
       });
       setPhotoPreview(student.photoUrl || '');
     } else {
-      generateAutoId();
+      // Start every new enrolment from a blank form so values from a
+      // previously edited student are never carried over.
+      const randomNum = Math.floor(1000 + Math.random() * 9000);
+      setFormData({
+        ...EMPTY_FORM,
+        studentId: `STU-${new Date().getFullYear()}-${randomNum}`,
+        joined: new Date().toISOString().split('T')[0]
+      });
+      setPhotoPreview('');
+      setErrors({});
     }
   }, [student, isOpen]);
 
   const generateAutoId = () => {
     const randomNum = Math.floor(1000 + Math.random() * 9000);
-    const newId = `STU-2026-${randomNum}`;
+    const newId = `STU-${new Date().getFullYear()}-${randomNum}`;
     setFormData(prev => ({ ...prev, studentId: newId }));
   };
 
@@ -178,7 +193,7 @@ const AddEditStudentModal = ({ isOpen, onClose, onSave, student = null, isLoadin
                     name="studentId"
                     value={formData.studentId}
                     onChange={handleInputChange}
-                    placeholder="e.g. STU-2026-1042"
+                    placeholder="e.g. STU-0000"
                     className={styles.formInput}
                   />
                   <button type="button" className={styles.actionBtnIcon} onClick={generateAutoId} title="Auto Generate ID">
@@ -245,6 +260,7 @@ const AddEditStudentModal = ({ isOpen, onClose, onSave, student = null, isLoadin
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>Gender</label>
                 <select name="gender" value={formData.gender} onChange={handleInputChange} className={styles.formSelect}>
+                  <option value="">Select gender</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                   <option value="Other">Other</option>
@@ -304,6 +320,7 @@ const AddEditStudentModal = ({ isOpen, onClose, onSave, student = null, isLoadin
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>Class / Grade</label>
                 <select name="classId" value={formData.classId} onChange={handleInputChange} className={styles.formSelect}>
+                  <option value="">Select class</option>
                   {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
                     <option key={cls} value={cls}>{cls}</option>
                   ))}
@@ -313,6 +330,7 @@ const AddEditStudentModal = ({ isOpen, onClose, onSave, student = null, isLoadin
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>Section</label>
                 <select name="section" value={formData.section} onChange={handleInputChange} className={styles.formSelect}>
+                  <option value="">Select section</option>
                   <option value="A">Section A</option>
                   <option value="B">Section B</option>
                   <option value="C">Section C</option>
@@ -335,15 +353,17 @@ const AddEditStudentModal = ({ isOpen, onClose, onSave, student = null, isLoadin
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>Batch / Session</label>
                 <select name="batch" value={formData.batch} onChange={handleInputChange} className={styles.formSelect}>
-                  <option value="2025-2026">2025-2026</option>
-                  <option value="2024-2025">2024-2025</option>
-                  <option value="2023-2024">2023-2024</option>
+                  <option value="">Select academic session</option>
+                  {ACADEMIC_SESSIONS.map(batch => (
+                    <option key={batch} value={batch}>{batch}</option>
+                  ))}
                 </select>
               </div>
 
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>Board</label>
                 <select name="board" value={formData.board} onChange={handleInputChange} className={styles.formSelect}>
+                  <option value="">Select board</option>
                   <option value="CBSE">CBSE</option>
                   <option value="ICSE">ICSE</option>
                   <option value="State Board">State Board</option>

@@ -31,6 +31,7 @@ const useSyllabusController = () => {
 
   const [currentSubject, setCurrentSubject] = useState(null);
   const [chapters, setChapters] = useState([]);
+  const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(false);
   const [chapterError, setChapterError] = useState(null);
 
@@ -50,21 +51,21 @@ const useSyllabusController = () => {
     if (!subjectId) return;
     setLoading(true);
     setChapterError(null);
+    const localSubj = (allSubjects || subjects).find(s => s.id === subjectId || s._id === subjectId || s.name?.toLowerCase() === subjectId?.toLowerCase());
+    if (localSubj && localSubj.chapters && localSubj.chapters.length > 0) {
+      setCurrentSubject(localSubj);
+      setChapters(localSubj.chapters.map((ch, i) => ({
+        id: ch._id || `ch-${i + 1}`,
+        title: ch.title,
+        description: ch.description || '',
+        progress: ch.progress || 0,
+        topics: ch.topics || [],
+        resources: ch.resources || []
+      })));
+    }
     try {
-      const localSubj = (allSubjects || subjects).find(s => s.id === subjectId || s._id === subjectId || s.name?.toLowerCase() === subjectId?.toLowerCase());
-      if (localSubj && localSubj.chapters && localSubj.chapters.length > 0) {
-        setCurrentSubject(localSubj);
-        setChapters(localSubj.chapters.map((ch, i) => ({
-          id: ch._id || `ch-${i + 1}`,
-          title: ch.title,
-          description: ch.description || '',
-          progress: ch.progress || 0,
-          topics: ch.topics || [],
-          resources: ch.resources || []
-        })));
-        return;
-      }
-
+      // Always fetch the latest subject record so admin updates (chapters, resources,
+      // materials, renames, Draft hiding) reflect immediately without a full page reload.
       const res = await syllabusService.getSyllabusById(subjectId);
       if (res.data) {
         const item = res.data;
@@ -73,11 +74,16 @@ const useSyllabusController = () => {
           id: item._id || subjectId,
           name: sName,
           code: item.subjectCode || localSubj?.code || 'SUB-101',
+          board: item.board || localSubj?.board,
+          class: item.class || localSubj?.classLevel,
+          classLevel: String(item.class ?? localSubj?.classLevel ?? ''),
           description: item.description || localSubj?.description || '',
           color: item.color || localSubj?.color || '#4F6EF7',
           icon: item.icon || localSubj?.icon || 'BookOpen',
+          price: item.price ?? localSubj?.price ?? 0,
           rawItem: item
         });
+        setMaterials(Array.isArray(item.materials) ? item.materials : []);
         
         let fetchedChapters = (item.chapters || []).map((ch, i) => ({
           id: ch._id || `ch-${i + 1}`,
@@ -117,6 +123,7 @@ const useSyllabusController = () => {
       // subject's content is the defect being fixed, so fail visibly instead.
       setCurrentSubject(null);
       setChapters([]);
+      setMaterials([]);
       setChapterError(
         error?.response?.status === 404
           ? 'This syllabus is not available yet for your board and class.'
@@ -149,6 +156,7 @@ const useSyllabusController = () => {
     loading: loading || stateLoading,
     currentSubject,
     chapters,
+    materials,
     selectBoard,
     selectStateBoard,
     selectClass,

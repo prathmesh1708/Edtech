@@ -21,10 +21,10 @@ const Topbar = () => {
   const [profile, setProfile] = useState(() => {
     const saved = localStorage.getItem('admin_profile');
     const defaultData = {
-      name: user?.name || 'Admin User',
-      email: user?.email || 'admin@studywisely.in',
-      phone: user?.phone || '+91 98765 43219',
-      role: user?.role || 'Super Admin'
+      name: user?.name || '',
+      email: user?.email || '',
+      phone: user?.phone || '',
+      role: user?.role || ''
     };
     return saved ? { ...defaultData, ...JSON.parse(saved) } : defaultData;
   });
@@ -151,8 +151,8 @@ const Topbar = () => {
             {profile.name ? getInitials(profile.name) : <User size={20} />}
           </div>
           <div className={styles.profileInfo}>
-            <span className={styles.name}>{profile.name}</span>
-            <span className={styles.role}>{profile.role}</span>
+            <span className={styles.name}>{profile.name || 'Admin'}</span>
+            <span className={styles.role}>{profile.role || 'Administrator'}</span>
           </div>
         </div>
       </div>
@@ -210,9 +210,10 @@ const Topbar = () => {
                   <select 
                     name="role"
                     className={styles.formSelect}
-                    value={tempProfile.role || 'Super Admin'}
+                    value={tempProfile.role || ''}
                     onChange={handleInputChange}
                   >
+                    <option value="">Select role</option>
                     <option value="Super Admin">Super Admin</option>
                     <option value="Moderator">Moderator</option>
                     <option value="Content Creator">Content Creator</option>

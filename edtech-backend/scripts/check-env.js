@@ -56,6 +56,19 @@ if (!gemini && !missing.length) {
 `);
 }
 
+const diksha = env.match(/^[ \t]*DIKSHA_API_BASE_URL[ \t]*=[ \t]*(.*)$/m)?.[1]?.trim().replace(/^["']|["']$/g, '');
+if (!diksha && !missing.length) {
+  console.warn(`
+------------------------------------------------------------------
+  DIKSHA_API_BASE_URL is not set in edtech-backend/.env, so the
+  DIKSHA library is OFF (its pages show "not configured").
+
+  To turn it on, add this line to edtech-backend/.env and restart:
+    DIKSHA_API_BASE_URL=https://diksha.gov.in
+------------------------------------------------------------------
+`);
+}
+
 if (missing.length) {
   console.error(`
 ==================================================================

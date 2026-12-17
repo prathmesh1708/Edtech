@@ -6,34 +6,40 @@ import {
   CreditCard
 } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
+import { APP_NAME } from '../../../../../src/config/constants';
 import styles from './PlatformManagement.module.css';
+
+const STORAGE_KEY = 'admin_platform_settings';
+
+// Nothing here is invented: the only preset value is the app's own name, which
+// ships with the build. Everything else starts blank until an admin sets it.
+const DEFAULT_SETTINGS = {
+  // General Settings
+  platformName: APP_NAME,
+  supportEmail: '',
+  currency: 'INR (₹)',
+  maintenanceMode: false,
+
+  // Security & Roles
+  permStudents: false,
+  permContent: false,
+  permSettings: false,
+  permBilling: false,
+
+  // Billing
+  invoiceEmail: ''
+};
 
 const PlatformManagement = () => {
   const [activeTab, setActiveTab] = useState('general');
-  const [settings, setSettings] = useState({
-    // General Settings
-    platformName: 'Study Wisely Platform',
-    supportEmail: 'support@studywisely.in',
-    currency: 'INR (₹)',
-    maintenanceMode: false,
-    
-    // Security & Roles
-    twoFactorAuth: true,
-    passwordExpiry: '90 days',
-    sessionTimeout: '30 mins',
-    permStudents: true,
-    permContent: true,
-    permSettings: false,
-    permBilling: false,
-
-    // Notifications
-    emailAlerts: true,
-    smsAlerts: false,
-    pushNotifications: true,
-    weeklyDigest: true,
-
-    // Billing
-    invoiceEmail: 'finance@studywisely.in'
+  const [settings, setSettings] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+    } catch (e) {
+      console.error('Could not read saved platform settings', e);
+      return DEFAULT_SETTINGS;
+    }
   });
 
   const toast = useToast();
@@ -70,6 +76,7 @@ const PlatformManagement = () => {
       return;
     }
 
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     toast.success('All settings and configuration values have been saved successfully.', 'Configurations Saved');
   };
 
@@ -141,6 +148,7 @@ const PlatformManagement = () => {
                 <input 
                   type="email" 
                   name="supportEmail"
+                  placeholder="support@yourdomain.com"
                   className={styles.input} 
                   value={settings.supportEmail} 
                   onChange={handleInputChange} 
@@ -257,31 +265,12 @@ const PlatformManagement = () => {
                 <p className={styles.cardSubtitle}>Manage subscription models, check invoice history, and modify invoices.</p>
               </div>
 
-              {/* Billing Info Grid */}
-              <div className={styles.billingGrid}>
-                <div className={styles.billingItem}>
-                  <span className={styles.billingLabel}>Subscription Plan</span>
-                  <span className={styles.billingValue}>Enterprise Core</span>
-                </div>
-                <div className={styles.billingItem}>
-                  <span className={styles.billingLabel}>Billing Cycle</span>
-                  <span className={styles.billingValue}>Annual Tier</span>
-                </div>
-                <div className={styles.billingItem}>
-                  <span className={styles.billingLabel}>Renewal Date</span>
-                  <span className={styles.billingValue}>June 18, 2027</span>
-                </div>
-                <div className={styles.billingItem}>
-                  <span className={styles.billingLabel}>Card Token</span>
-                  <span className={styles.billingValue}>Visa ending 4242</span>
-                </div>
-              </div>
-
               <div className={styles.formGroup} style={{ borderTop: '1px solid var(--color-border-light)', paddingTop: 'var(--space-4)' }}>
                 <label className={styles.formLabel}>Billing Invoice Recipient Email</label>
                 <input 
                   type="email" 
                   name="invoiceEmail"
+                  placeholder="billing@yourdomain.com"
                   className={styles.input} 
                   value={settings.invoiceEmail} 
                   onChange={handleInputChange} 

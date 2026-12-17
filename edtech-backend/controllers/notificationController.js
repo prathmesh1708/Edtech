@@ -17,14 +17,6 @@ const getRelativeTime = (date) => {
   return new Date(date).toLocaleDateString();
 };
 
-// Default seed data if DB is empty
-const initialSeedLogs = [
-  { customId: 'NTF001', title: 'System Maintenance Scheduled', message: 'The study platform will undergo scheduled maintenance this Sunday from 2 AM to 4 AM IST. Live classes will not be available.', target: 'All Users', category: 'Warning' },
-  { customId: 'NTF002', title: 'Mathematics Exam Postponed', message: 'The mock test for Mathematics Class 10 scheduled for tomorrow has been rescheduled to Friday at 10 AM.', target: 'Students', category: 'Reminder' },
-  { customId: 'NTF003', title: 'New Physics Study Material Uploaded', message: 'Chapter 5 Lecture Notes on Electrostatics are now available in the Syllabus & Content portal.', target: 'Students', category: 'Syllabus Update' },
-  { customId: 'NTF004', title: 'Faculty Meet Reminder', message: 'Please attend the monthly alignment meeting today at 4:00 PM in Seminar Hall B.', target: 'Teachers', category: 'Announcement' },
-];
-
 // @desc    Broadcast a new notification (Admin)
 // @route   POST /api/notifications/broadcast
 // @access  Public / Admin
@@ -85,12 +77,7 @@ export const broadcastNotification = async (req, res, next) => {
 // @access  Public / Admin
 export const getAdminNotifications = async (req, res, next) => {
   try {
-    let notifications = await Notification.find().sort({ createdAt: -1 });
-
-    // Pre-seed default records if database has no notifications
-    if (notifications.length === 0) {
-      notifications = await Notification.insertMany(initialSeedLogs);
-    }
+    const notifications = await Notification.find().sort({ createdAt: -1 });
 
     const formatted = notifications.map((n) => ({
       id: n.customId || n._id.toString(),
@@ -117,17 +104,8 @@ export const deleteNotification = async (req, res, next) => {
     const { id } = req.params;
     let deleted;
 
-    // Try finding by _id first or customId
-    if (id.startsWith('NTF')) {
-      deleted = await Notification.findOneAndDelete({ customId: id });
-    } else {
-      deleted = await Notification.findByIdAndDelete(id);
-    }
-
-    if (!deleted) {
-      // If not found by customId, try by _id
-      deleted = await Notification.findByIdAndDelete(id);
-    }
+    // By _id or by custom id ('NTF001'); an unknown one of either kind is a 404.
+    deleted = await Notification.findOneAndDelete(mongoose.isValidObjectId(id) ? { _id: id } : { customId: id });
 
     if (deleted) {
       res.json({ message: 'Notification deleted successfully', id });
@@ -169,13 +147,7 @@ export const getUserNotifications = async (req, res, next) => {
       query.dismissedBy = { $ne: userId };
     }
 
-    let notifications = await Notification.find(query).sort({ createdAt: -1 });
-
-    // Seed if empty
-    if (notifications.length === 0 && (await Notification.countDocuments()) === 0) {
-      await Notification.insertMany(initialSeedLogs);
-      notifications = await Notification.find(query).sort({ createdAt: -1 });
-    }
+    const notifications = await Notification.find(query).sort({ createdAt: -1 });
 
     const formatted = notifications.map((n) => {
       const isRead = userId && n.readBy
@@ -210,7 +182,8 @@ export const markNotificationAsRead = async (req, res, next) => {
     const { id } = req.params;
     const userId = req.user._id;
 
-    const notification = await Notification.findById(id) || await Notification.findOne({ customId: id });
+    // Custom ids ('NTF001') are not ObjectIds; looking one up by _id used to throw a 500.
+    const notification = await Notification.findOne(mongoose.isValidObjectId(id) ? { _id: id } : { customId: id });
 
     if (!notification) {
       res.status(404);

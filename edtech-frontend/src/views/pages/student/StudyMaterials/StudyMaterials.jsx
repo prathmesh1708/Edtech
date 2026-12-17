@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
-import { Search, RotateCcw, X } from 'lucide-react';
-import { BOARDS, STATE_BOARDS, CLASSES } from '../../../../config/constants';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Search, RotateCcw, X, FileText, Video, ExternalLink } from 'lucide-react';
+import { BOARDS, STATE_BOARDS, CLASSES, resolveBoardInfo } from '../../../../config/constants';
 import { ROUTES, generateRoute } from '../../../../config/routes';
 import { useAuth } from '../../../../models/context/AuthContext';
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 import useDikshaController, { useDikshaFilters } from '../../../../controllers/useDikshaController';
+import syllabusManagementService from '../../../../models/services/syllabusManagementService';
+import { isSafeUrl } from '../../../../utils/resourceUtils';
 import CustomSelect from '../../../components/common/CustomSelect/CustomSelect';
 import Input from '../../../components/common/Input/Input';
+import Badge from '../../../components/common/Badge/Badge';
 import DikshaFilters from '../../../components/diksha/DikshaFilters/DikshaFilters';
 import DikshaResourceGrid from '../../../components/diksha/DikshaResourceGrid/DikshaResourceGrid';
 import styles from './StudyMaterials.module.css';
@@ -58,10 +61,63 @@ const StudyMaterials = () => {
   const [type, setType] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  const [adminMaterials, setAdminMaterials] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    syllabusManagementService
+      .getEducationalMaterials()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.data)) setAdminMaterials(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const hasScope = Boolean(board && grade);
   const filters = useDikshaFilters({ board, grade, enabled: hasScope });
   const list = useDikshaController({ board, grade, subject, type, q, page, enabled: hasScope });
+
+  const matchedAdminMaterials = useMemo(() => {
+    if (!hasScope || !adminMaterials.length) return [];
+    const targetBoard = resolveBoardInfo(board);
+    const qLower = q.trim().toLowerCase();
+
+    return adminMaterials.filter((m) => {
+      if (m.isDeleted) return false;
+
+      const mBoard = String(m.board || '').trim().toLowerCase();
+      if (mBoard && mBoard !== 'all') {
+        const mBoardInfo = resolveBoardInfo(m.board);
+        if (mBoardInfo.id !== targetBoard.id && mBoard !== String(board).toLowerCase()) {
+          return false;
+        }
+      }
+
+      const mClass = String(m.classId || '').trim().toLowerCase();
+      if (mClass && mClass !== 'all') {
+        const mDigits = mClass.match(/\d+/)?.[0];
+        if (mDigits && String(Number(mDigits)) !== String(grade)) return false;
+      }
+
+      if (subject && m.subject && String(m.subject).toLowerCase() !== subject.toLowerCase()) {
+        return false;
+      }
+
+      if (type && m.materialType && !String(m.materialType).toLowerCase().includes(type.toLowerCase())) {
+        return false;
+      }
+
+      if (qLower) {
+        const hay = `${m.materialTitle || ''} ${m.subject || ''} ${m.chapter || ''} ${m.description || ''}`.toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+
+      return true;
+    });
+  }, [adminMaterials, board, grade, subject, type, q, hasScope]);
 
   const boardName = BOARD_OPTIONS.find((o) => o.id === board)?.name || board;
   const isDefaultScope = board === initial.board && grade === initial.grade;
@@ -156,21 +212,92 @@ const StudyMaterials = () => {
           Select a class above to load study materials.
         </p>
       ) : (
-      <DikshaResourceGrid
-        items={list.items}
-        loading={list.loading}
-        error={list.error}
-        onRetry={list.retry}
-        available={list.available}
-        unavailableText={`DIKSHA doesn't have resources for ${boardName} · Class ${grade}. Try CBSE or a state board.`}
-        emptyText={q ? `No DIKSHA resources match "${q.trim()}".` : 'No DIKSHA resources match these filters.'}
-        pagination={list.pagination}
-        onPageChange={(p) => {
-          setPage(p);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        getLink={getLink}
-      />
+        <>
+          {matchedAdminMaterials.length > 0 && (
+            <section style={{ marginBottom: 'var(--space-8)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
+                <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: '700', fontFamily: 'var(--font-heading)', margin: 0 }}>
+                  Curated Platform Materials ({matchedAdminMaterials.length})
+                </h2>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>
+                  Uploaded by Admin for {boardName} · Class {grade}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--space-4)' }}>
+                {matchedAdminMaterials.map((mat) => {
+                  const isVideo = mat.materialType === 'Videos';
+                  return (
+                    <div
+                      key={mat._id}
+                      style={{
+                        background: 'var(--color-surface)',
+                        border: '1px solid var(--color-border-light)',
+                        borderRadius: 'var(--radius-xl)',
+                        padding: 'var(--space-5)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: 'var(--space-3)',
+                        boxShadow: 'var(--shadow-sm)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                          <Badge variant={isVideo ? 'secondary' : 'primary'} size="sm">
+                            {mat.materialType || 'PDF Notes'}
+                          </Badge>
+                          {mat.version && (
+                            <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)', fontWeight: '600' }}>
+                              {mat.version}
+                            </span>
+                          )}
+                        </div>
+                        <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {isVideo ? <Video size={16} color="#7C5CFC" /> : <FileText size={16} color="var(--color-primary)" />}
+                          <span>{mat.materialTitle}</span>
+                        </h3>
+                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', margin: '0 0 6px 0' }}>
+                          {mat.subject}{mat.chapter ? ` • ${mat.chapter}` : ''}
+                        </p>
+                        {mat.description && (
+                          <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', margin: 0 }}>
+                            {mat.description}
+                          </p>
+                        )}
+                      </div>
+                      {isSafeUrl(mat.fileUrl) && (
+                        <a
+                          href={mat.fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--color-primary)', fontWeight: '600', fontSize: 'var(--text-xs)', textDecoration: 'none' }}
+                        >
+                          Open Resource <ExternalLink size={13} />
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <DikshaResourceGrid
+            items={list.items}
+            loading={list.loading}
+            error={list.error}
+            onRetry={list.retry}
+            available={list.available}
+            unavailableText={`DIKSHA doesn't have resources for ${boardName} · Class ${grade}. Try CBSE or a state board.`}
+            emptyText={q ? `No DIKSHA resources match "${q.trim()}".` : 'No DIKSHA resources match these filters.'}
+            pagination={list.pagination}
+            onPageChange={(p) => {
+              setPage(p);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            getLink={getLink}
+          />
+        </>
       )}
     </div>
   );

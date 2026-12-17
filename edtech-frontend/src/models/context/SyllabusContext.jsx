@@ -108,6 +108,9 @@ export const SyllabusProvider = ({ children }) => {
           chapterCount: item.chapters ? item.chapters.length : 0,
           classLevel: String(item.class ?? item.classId ?? selectedClass ?? ''),
           board: item.board || targetQueryBoard,
+          price: item.price ?? 0,
+          quarterlyDiscount: item.quarterlyDiscount ?? 10,
+          yearlyDiscount: item.yearlyDiscount ?? 20,
           rawItem: item
         }));
         setSubjects(formattedSubjects);
@@ -164,16 +167,20 @@ export const SyllabusProvider = ({ children }) => {
   const fetchPlans = useCallback(async () => {
     setPlansLoading(true);
     try {
+      const res = await subscriptionService.getPlans();
+      const backendPlans = Array.isArray(res.data) ? res.data : [];
+      const localRaw = localStorage.getItem('admin_subscription_plans');
+      const localPlans = localRaw ? JSON.parse(localRaw) : [];
+      const customPlans = Array.isArray(localPlans) ? localPlans.filter((p) => p.isCustom) : [];
+      setPlans([...customPlans, ...backendPlans]);
+    } catch (err) {
+      console.error('Could not fetch subscription plans:', err);
       const localAdminPlans = localStorage.getItem('admin_subscription_plans');
       if (localAdminPlans) {
         setPlans(JSON.parse(localAdminPlans));
-        return;
+      } else {
+        setPlans([]);
       }
-      const res = await subscriptionService.getPlans();
-      setPlans(Array.isArray(res.data) ? res.data : []);
-    } catch (err) {
-      console.error('Could not fetch subscription plans:', err);
-      setPlans([]);
     } finally {
       setPlansLoading(false);
     }
@@ -181,16 +188,27 @@ export const SyllabusProvider = ({ children }) => {
 
   const fetchSubjectPricing = useCallback(async () => {
     try {
-      const saved = localStorage.getItem('admin_subject_pricing');
-      if (saved) {
-        setSubjectPricing(JSON.parse(saved));
-      }
-      const savedCycles = localStorage.getItem('admin_billing_cycle_settings');
-      if (savedCycles) {
-        setCycleSettings(JSON.parse(savedCycles));
+      const res = await subscriptionService.getSubjectPricing();
+      if (res.data) {
+        setSubjectPricing(res.data);
+        if (res.data.quarterlyDiscount !== undefined || res.data.yearlyDiscount !== undefined) {
+          setCycleSettings({
+            quarterlyDiscount: res.data.quarterlyDiscount ?? 10,
+            yearlyDiscount: res.data.yearlyDiscount ?? 20,
+          });
+        }
+        return;
       }
     } catch (err) {
-      console.warn('Could not fetch subject pricing or cycles:', err);
+      console.warn('Could not fetch subject pricing or cycles from backend:', err);
+    }
+    try {
+      const saved = localStorage.getItem('admin_subject_pricing');
+      if (saved) setSubjectPricing(JSON.parse(saved));
+      const savedCycles = localStorage.getItem('admin_billing_cycle_settings');
+      if (savedCycles) setCycleSettings(JSON.parse(savedCycles));
+    } catch (err) {
+      console.warn('Could not read local pricing fallback:', err);
     }
   }, []);
 
@@ -278,18 +296,23 @@ export const SyllabusProvider = ({ children }) => {
 
     const baseRate = pricing.perSubjectMonthly || 499;
     const count = selectedSubjectNames.length;
+    const monthlySubtotal = selectedSubjectNames.reduce((sum, sName) => {
+      const subj = subjects.find((item) => (item.name || item.subjectName) === sName);
+      const p = Number(subj?.price);
+      return sum + (p > 0 ? p : baseRate);
+    }, 0);
 
     let totalPrice = 0;
     if (duration === 'Yearly') {
-      const gross = count * baseRate * 12;
+      const gross = monthlySubtotal * 12;
       const discount = gross * ((cycles.yearlyDiscount || 20) / 100);
       totalPrice = Math.round(gross - discount);
     } else if (duration === 'Quarterly') {
-      const gross = count * baseRate * 3;
+      const gross = monthlySubtotal * 3;
       const discount = gross * ((cycles.quarterlyDiscount || 10) / 100);
       totalPrice = Math.round(gross - discount);
     } else {
-      totalPrice = count * baseRate;
+      totalPrice = monthlySubtotal;
     }
 
     const planId = `PLAN-CUSTOM-${Date.now()}`;
@@ -315,7 +338,7 @@ export const SyllabusProvider = ({ children }) => {
     localStorage.setItem('admin_subscription_plans', JSON.stringify(updatedPlans));
 
     initiateRazorpayPayment(newCustomPlan);
-  }, [selectedClass, plans, initiateRazorpayPayment]);
+  }, [selectedClass, plans, subjects, initiateRazorpayPayment]);
 
   // Filter subjects based on selected subscription plan AND payment status
   const filteredSubjects = useMemo(() => {

@@ -75,7 +75,7 @@ export const readEnum = (value, name, allowed, fallback) => {
   return value;
 };
 
-export const isInactive = (user) => ['Inactive', 'Suspended', 'Blocked'].includes(user?.status);
+export { isInactive } from './accountStatus.js';
 
 // ---- Daily limit (chat questions + generated quizzes) ----
 export const dailyLimit = () => {

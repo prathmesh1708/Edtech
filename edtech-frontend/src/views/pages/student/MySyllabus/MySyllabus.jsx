@@ -87,26 +87,33 @@ const MySyllabus = () => {
   const qDiscount = cycleSettings?.quarterlyDiscount || 10;
   const yDiscount = cycleSettings?.yearlyDiscount || 20;
 
+  const availableSubjectList = allSubjects && allSubjects.length > 0 ? allSubjects : subjects;
   const count = (customSelectedSubjects || []).length;
+  const monthlySubtotal = (customSelectedSubjects || []).reduce((sum, sName) => {
+    const subj = availableSubjectList.find((item) => (item.name || item.subjectName) === sName);
+    const p = Number(subj?.price);
+    return sum + (p > 0 ? p : baseMonthlyPrice);
+  }, 0);
+
   let grossPrice = 0;
   let calculatedTotalPrice = 0;
   let savingsAmount = 0;
   let activeDiscountLabel = '';
 
   if (customDuration === 'Yearly') {
-    grossPrice = count * baseMonthlyPrice * 12;
+    grossPrice = monthlySubtotal * 12;
     const discAmount = grossPrice * (yDiscount / 100);
     calculatedTotalPrice = Math.round(grossPrice - discAmount);
     savingsAmount = Math.round(discAmount);
     activeDiscountLabel = `${yDiscount}% Admin Yearly Discount`;
   } else if (customDuration === 'Quarterly') {
-    grossPrice = count * baseMonthlyPrice * 3;
+    grossPrice = monthlySubtotal * 3;
     const discAmount = grossPrice * (qDiscount / 100);
     calculatedTotalPrice = Math.round(grossPrice - discAmount);
     savingsAmount = Math.round(discAmount);
     activeDiscountLabel = `${qDiscount}% Admin Quarterly Discount`;
   } else {
-    grossPrice = count * baseMonthlyPrice;
+    grossPrice = monthlySubtotal;
     calculatedTotalPrice = grossPrice;
     savingsAmount = 0;
     activeDiscountLabel = 'Standard Monthly Rate';
@@ -136,7 +143,6 @@ const MySyllabus = () => {
     : (BOARDS.find(b => b.id === selectedBoard) || { name: selectedBoard?.toUpperCase() });
   const selectedClassObj = CLASSES.find(c => String(c.id) === String(selectedClass))
     || { name: selectedClass ? `Class ${selectedClass}` : 'No class selected' };
-  const availableSubjectList = allSubjects && allSubjects.length > 0 ? allSubjects : subjects;
 
   return (
     <div className={styles.container}>

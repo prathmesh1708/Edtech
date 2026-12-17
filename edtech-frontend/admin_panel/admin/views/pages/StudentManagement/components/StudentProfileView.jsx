@@ -25,15 +25,19 @@ const StudentProfileView = ({
     });
   };
 
-  // KPI Mock / Prop values
+  // Values come from the student record returned by the API. Anything the
+  // API does not send is shown as "—" rather than a made-up number.
+  const show = (value, suffix = '') =>
+    value === null || value === undefined || value === '' ? '—' : `${value}${suffix}`;
+
   const stats = {
-    coursesEnrolled: student.coursesEnrolled || 6,
-    assignmentsSubmitted: student.assignmentsSubmitted || 18,
-    quizzesCompleted: student.quizzesCompleted || 24,
-    averageScore: student.averageScore || 88.5,
-    attendancePct: student.attendancePct || 94.2,
-    studyHours: student.studyHours || 142,
-    certificatesEarned: student.certificatesEarned || 4
+    coursesEnrolled: show(student.coursesEnrolled),
+    assignmentsSubmitted: show(student.assignmentsSubmitted),
+    quizzesCompleted: show(student.quizzesCompleted),
+    averageScore: show(student.averageScore, '%'),
+    attendancePct: show(student.attendancePct, '%'),
+    studyHours: show(student.studyHours, 'h'),
+    certificatesEarned: show(student.certificatesEarned)
   };
 
   return (
@@ -94,11 +98,11 @@ const StudentProfileView = ({
             <p className={styles.profileSubMeta}>
               <span>ID: {student.displayId || student.studentId}</span>
               <span className={styles.metaDivider}>•</span>
-              <span>Class: {student.grade || student.classId} ({student.section || 'Sec A'})</span>
+              <span>Class: {student.grade || student.classId || '—'}{student.section ? ` (${student.section})` : ''}</span>
               <span className={styles.metaDivider}>•</span>
-              <span>Batch: {student.batch || '2025-2026'}</span>
+              <span>Batch: {student.batch || '—'}</span>
               <span className={styles.metaDivider}>•</span>
-              <span>Roll No: {student.rollNumber || '104'}</span>
+              <span>Roll No: {student.rollNumber || '—'}</span>
             </p>
           </div>
         </div>
@@ -141,7 +145,7 @@ const StudentProfileView = ({
             <BarChart2 size={20} />
           </div>
           <div>
-            <div className={styles.kpiValue}>{stats.averageScore}%</div>
+            <div className={styles.kpiValue}>{stats.averageScore}</div>
             <div className={styles.kpiLabel}>Average Score</div>
           </div>
         </div>
@@ -151,7 +155,7 @@ const StudentProfileView = ({
             <Activity size={20} />
           </div>
           <div>
-            <div className={styles.kpiValue}>{stats.attendancePct}%</div>
+            <div className={styles.kpiValue}>{stats.attendancePct}</div>
             <div className={styles.kpiLabel}>Attendance Rate</div>
           </div>
         </div>
@@ -161,7 +165,7 @@ const StudentProfileView = ({
             <Clock size={20} />
           </div>
           <div>
-            <div className={styles.kpiValue}>{stats.studyHours}h</div>
+            <div className={styles.kpiValue}>{stats.studyHours}</div>
             <div className={styles.kpiLabel}>Total Study Hours</div>
           </div>
         </div>
@@ -192,15 +196,15 @@ const StudentProfileView = ({
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Date of Birth</span>
-              <span className={styles.detailValue}>{formatDate(student.dob || '2008-05-15')}</span>
+              <span className={styles.detailValue}>{student.dob ? formatDate(student.dob) : '—'}</span>
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Gender</span>
-              <span className={styles.detailValue}>{student.gender || 'Male'}</span>
+              <span className={styles.detailValue}>{student.gender || '—'}</span>
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Address</span>
-              <span className={styles.detailValue}>{student.address || '123 Academic Way, Education City'}</span>
+              <span className={styles.detailValue}>{student.address || '—'}</span>
             </div>
           </div>
         </div>
@@ -244,15 +248,15 @@ const StudentProfileView = ({
           <div className={styles.detailList}>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Guardian Name</span>
-              <span className={styles.detailValue}>{student.parentName || 'Robert Smith'}</span>
+              <span className={styles.detailValue}>{student.parentName || '—'}</span>
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Guardian Contact</span>
-              <span className={styles.detailValue}>{student.parentPhone || '+1 (555) 987-6543'}</span>
+              <span className={styles.detailValue}>{student.parentPhone || '—'}</span>
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Emergency Contact</span>
-              <span className={styles.detailValue}>{student.parentPhone || '+1 (555) 987-6543'}</span>
+              <span className={styles.detailValue}>{student.parentPhone || '—'}</span>
             </div>
           </div>
         </div>
@@ -266,23 +270,23 @@ const StudentProfileView = ({
           <div className={styles.detailList}>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Class & Section</span>
-              <span className={styles.detailValue}>{student.grade || student.classId} - Section {student.section || 'A'}</span>
+              <span className={styles.detailValue}>{student.grade || student.classId || '—'}{student.section ? ` - Section ${student.section}` : ''}</span>
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Roll Number</span>
-              <span className={styles.detailValue}>{student.rollNumber || '104'}</span>
+              <span className={styles.detailValue}>{student.rollNumber || '—'}</span>
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Education Board</span>
-              <span className={styles.detailValue}>{student.board || 'CBSE'}</span>
+              <span className={styles.detailValue}>{student.board || '—'}</span>
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Academic Session</span>
-              <span className={styles.detailValue}>{student.batch || '2025-2026'}</span>
+              <span className={styles.detailValue}>{student.batch || '—'}</span>
             </div>
             <div className={styles.detailItem}>
               <span className={styles.detailLabel}>Admission Date</span>
-              <span className={styles.detailValue}>{formatDate(student.joined)}</span>
+              <span className={styles.detailValue}>{student.joined ? formatDate(student.joined) : '—'}</span>
             </div>
           </div>
         </div>

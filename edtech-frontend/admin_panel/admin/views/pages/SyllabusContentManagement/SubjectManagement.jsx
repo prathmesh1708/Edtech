@@ -22,8 +22,8 @@ const SubjectManagement = () => {
   const [formData, setFormData] = useState({
     subjectName: '',
     subjectCode: '',
-    board: 'MP Board',
-    classId: 'Class 10',
+    board: '',
+    classId: '',
     price: '',
     quarterlyDiscount: '10',
     yearlyDiscount: '20',
@@ -87,8 +87,8 @@ const SubjectManagement = () => {
     setFormData({
       subjectName: '',
       subjectCode: '',
-      board: 'MP Board',
-      classId: 'Class 10',
+      board: '',
+      classId: '',
       price: '',
       quarterlyDiscount: '10',
       yearlyDiscount: '20',
@@ -104,8 +104,8 @@ const SubjectManagement = () => {
     setFormData({
       subjectName: item.subjectName,
       subjectCode: item.subjectCode || '',
-      board: item.board || 'CBSE',
-      classId: item.classId || 'Class 10',
+      board: item.board || '',
+      classId: item.classId || '',
       price: item.price !== undefined && item.price !== null ? item.price : '',
       quarterlyDiscount: item.quarterlyDiscount !== undefined && item.quarterlyDiscount !== null ? item.quarterlyDiscount : '10',
       yearlyDiscount: item.yearlyDiscount !== undefined && item.yearlyDiscount !== null ? item.yearlyDiscount : '20',
@@ -419,6 +419,7 @@ const SubjectManagement = () => {
                       value={formData.board}
                       onChange={(e) => setFormData({ ...formData, board: e.target.value })}
                     >
+                      <option value="">Select board</option>
                       <optgroup label="State Boards (UP, MP, Maharashtra, Bihar, etc.)">
                         {allBoardOptions.filter(b => b.type === 'State Board').map(b => (
                           <option key={b.name} value={b.name}>{b.name} {b.state ? `(${b.state})` : ''}</option>
@@ -439,6 +440,7 @@ const SubjectManagement = () => {
                       value={formData.classId}
                       onChange={(e) => setFormData({ ...formData, classId: e.target.value })}
                     >
+                      <option value="">Select class</option>
                       {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
                         <option key={cls} value={cls}>{cls}</option>
                       ))}

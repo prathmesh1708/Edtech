@@ -325,7 +325,19 @@ const SyllabusManagement = () => {
 
   const toast = useToast();
 
+  // An admin account has no class of its own, so the shared context starts with none
+  // chosen. The dropdown would still paint its first option ("Class 1") while the list
+  // below was fetched unscoped — showing every class's subjects under a Class 1 label.
+  // Pick the class the dropdown is already showing, so label and list agree from the
+  // first paint.
+  useEffect(() => {
+    if (!selectedClass) setSelectedClass(String(CLASSES[0].id));
+  }, [selectedClass, setSelectedClass]);
+
   const fetchSyllabusData = useCallback(async () => {
+    // Without a class the API falls back to every class for this board. Wait for one
+    // rather than show Class 10 subjects on a page headed Class 1.
+    if (!selectedClass) return;
     setLoading(true);
     try {
       const res = await syllabusService.getAllSyllabus({
@@ -373,6 +385,7 @@ const SyllabusManagement = () => {
       color: item.color || '#4F6EF7',
       status: item.status || 'Published',
       chapters: item.chapters && item.chapters.length > 0 ? item.chapters.map(ch => ({
+        ...(ch._id ? { _id: ch._id } : {}),
         title: ch.title || '',
         description: ch.description || '',
         progress: ch.progress || 0,
@@ -380,7 +393,7 @@ const SyllabusManagement = () => {
         topics: ch.topics && ch.topics.length > 0
           ? ch.topics.map(t => (typeof t === 'string'
               ? { name: t, resources: [] }
-              : { name: t.name, resources: normalizeResources(t.resources) }))
+              : { ...(t._id ? { _id: t._id } : {}), name: t.name, completed: Boolean(t.completed), resources: normalizeResources(t.resources) }))
           : [{ name: 'Topic 1', resources: [] }]
       })) : [{ title: 'Chapter 1: Fundamentals', description: '', progress: 0, resources: [], topics: [{ name: 'Topic 1', resources: [] }] }]
     });
@@ -494,6 +507,7 @@ const SyllabusManagement = () => {
     }
 
     const cleanedChapters = (formData.chapters || []).map((ch, i) => ({
+      ...(ch._id ? { _id: ch._id } : {}),
       title: ch.title?.trim() || `Chapter ${i + 1}: Overview`,
       description: ch.description?.trim() || '',
       progress: Number(ch.progress) || 0,
@@ -501,7 +515,7 @@ const SyllabusManagement = () => {
       topics: (ch.topics || [])
         .map(t => typeof t === 'string'
           ? { name: t.trim(), completed: false, resources: [] }
-          : { name: (t?.name || '').trim(), completed: Boolean(t?.completed), resources: cleanResourcesForSave(t?.resources) })
+          : { ...(t?._id ? { _id: t._id } : {}), name: (t?.name || '').trim(), completed: Boolean(t?.completed), resources: cleanResourcesForSave(t?.resources) })
         .filter(t => t.name.length > 0)
     })).map(ch => ({
       ...ch,
@@ -531,7 +545,14 @@ const SyllabusManagement = () => {
   };
 
   const handleDelete = async (id, subjectName) => {
-    if (window.confirm(`Are you sure you want to delete "${subjectName}" syllabus from backend?`)) {
+    const isBuiltIn = String(id).startsWith('curated-');
+    const warning = isBuiltIn
+      ? `"${subjectName}" is a built-in subject for this board and class. Deleting it removes ` +
+        `it for students too, along with any chapters you have added to it, and it cannot be ` +
+        `restored from the admin panel. Delete it anyway?`
+      : `Are you sure you want to delete "${subjectName}" syllabus from backend?`;
+
+    if (window.confirm(warning)) {
       try {
         await syllabusService.deleteSyllabus(id);
         toast?.success?.(`"${subjectName}" deleted successfully.`);
@@ -539,7 +560,8 @@ const SyllabusManagement = () => {
         refreshSubjects();
       } catch (err) {
         console.error('Error deleting syllabus:', err);
-        toast?.error?.('Failed to delete syllabus item.');
+        // The server explains why a delete was refused; a fixed string here hid that.
+        toast?.error?.(err.response?.data?.message || 'Failed to delete syllabus item.');
       }
     }
   };
@@ -597,7 +619,9 @@ const SyllabusManagement = () => {
             <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--color-text-tertiary)', fontWeight: '700' }}>Select Class</span>
             <select
               style={s.select}
-              value={selectedClass}
+              // '' not null for the render before a class is seeded: a null value makes
+              // React drop the element back to uncontrolled and warn.
+              value={selectedClass ?? ''}
               onChange={(e) => setSelectedClass(e.target.value)}
             >
               {CLASSES.map(c => (

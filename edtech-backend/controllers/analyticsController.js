@@ -3,6 +3,8 @@ import Admin from '../models/Admin.js';
 import Syllabus from '../models/Syllabus.js';
 import Subscription from '../models/Subscription.js';
 import Todo from '../models/Todo.js';
+import { exactText } from '../utils/regex.js';
+import { normClass, classMatchRegex } from './syllabusController.js';
 
 // @desc    Get 100% dynamic analytics & real-time metrics computed directly from database
 // @route   GET /api/analytics
@@ -29,7 +31,7 @@ export const getAnalyticsData = async (req, res, next) => {
     // Match conditions for User collection
     const userMatch = { role: 'student' };
     if (board && board !== 'all') {
-      userMatch.board = { $regex: new RegExp(`^${board}$`, 'i') };
+      userMatch.board = exactText(board);
     }
 
     // 1. Core Database Counts & Metrics
@@ -39,7 +41,7 @@ export const getAnalyticsData = async (req, res, next) => {
     // Syllabus match
     const syllabusMatch = {};
     if (board && board !== 'all') {
-      syllabusMatch.board = { $regex: new RegExp(`^${board}$`, 'i') };
+      syllabusMatch.board = exactText(board);
     }
     const totalSyllabusesCount = await Syllabus.countDocuments(syllabusMatch);
 
@@ -148,8 +150,10 @@ export const getAnalyticsData = async (req, res, next) => {
     ]);
 
     const classMap = {};
+    // Accounts store the class as '9' or 'Class 9' (admin-created); count both.
     gradeAgg.forEach(g => {
-      if (g._id) classMap[`Class ${g._id}`] = g.students;
+      const nc = normClass(g._id);
+      if (nc) classMap[`Class ${nc}`] = (classMap[`Class ${nc}`] || 0) + g.students;
     });
 
     const gradeData = ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'].map(cls => ({
@@ -256,8 +260,11 @@ export const getEducationalInsights = async (req, res, next) => {
     const { board = 'all', classId = 'all' } = req.query;
 
     const userMatch = { role: 'student' };
-    if (board && board !== 'all') userMatch.board = { $regex: new RegExp(`^${board}$`, 'i') };
-    if (classId && classId !== 'all') userMatch.classId = classId;
+    if (board && board !== 'all') userMatch.board = exactText(board);
+    if (classId && classId !== 'all') {
+      const nc = normClass(classId);
+      userMatch.classId = nc ? classMatchRegex(nc) : exactText(classId);
+    }
 
     const students = await User.find(userMatch).select('name email classId board phone schoolName');
     const studentCount = students.length;

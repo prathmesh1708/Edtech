@@ -7,14 +7,14 @@ import {
   deleteSyllabus,
 } from '../controllers/syllabusController.js';
 
-import { adminOnly } from '../middleware/authMiddleware.js';
+import { adminOnly, optionalAuth } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
 
-// Public routes for fetching syllabus
-router.route('/').get(getSyllabuses);
-router.route('/:id').get(getSyllabusById);
+// Public routes for fetching syllabus. A signed-in admin also sees Draft (hidden) subjects.
+router.route('/').get(optionalAuth, getSyllabuses);
+router.route('/:id').get(optionalAuth, getSyllabusById);
 
 // Admin / Content Management routes for managing syllabus dynamically
 router.route('/').post(...adminOnly, createSyllabus);
