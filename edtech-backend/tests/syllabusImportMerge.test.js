@@ -156,6 +156,25 @@ test('classifyImport: newChapters contains the chapter with no existing match', 
   assert.equal(newChapters[0].title, 'Carbon Compounds');
 });
 
+test('classifyImport reports a detected chapter that collides with a hand-made one', () => {
+  // The admin typed 'Metals and Non-metals' by hand last month; the PDF detects it too.
+  const handMetals = () => ({ ...handMade(), _id: 'ch-hand-metals', title: 'Metals and Non-metals' });
+  const start = existing();
+  start[1] = handMetals();
+
+  const { skippedHandMade, newChapters, updates } = classifyImport(start, analysis());
+  assert.equal(skippedHandMade.length, 1);
+  assert.equal(skippedHandMade[0].existing._id, 'ch-hand-metals');
+  assert.equal(skippedHandMade[0].incoming.title, 'Chapter 4: Metals & Non-metals');
+  // It is reported instead of being silently treated as new or as an update.
+  assert.ok(!newChapters.some((c) => buildMatchKey(c.title) === buildMatchKey('Metals and Non-metals')));
+  assert.ok(!updates.some((u) => u.existing._id === 'ch-hand-metals'));
+
+  // ...and the admin's chapter comes through applyImport byte-identical.
+  const merged = applyImport(start, analysis(), opts());
+  assert.deepEqual(byTitle(merged, 'Metals and Non-metals'), handMetals());
+});
+
 // --- applyImport: the guarantees -----------------------------------------
 
 test('applyImport never touches a hand-made chapter', () => {
