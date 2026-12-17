@@ -1,0 +1,110 @@
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'node:crypto';
+import { adminOnly } from '../middleware/authMiddleware.js';
+import { pdfOnlyUpload, publicUrl, UPLOAD_DIR } from './uploadRoutes.js';
+import { detectStructure, PdfReadError } from '../services/pdfStructureService.js';
+import { classifyImport, applyImport } from '../utils/syllabusImportMerge.js';
+import Syllabus from '../models/Syllabus.js';
+
+/*
+ * Both endpoints here are side-effect-free with respect to syllabus data:
+ * nothing the admin does in the import dialog changes a syllabus until they
+ * press the form's Save (which uses the existing PUT /api/syllabus/:id).
+ * (analyze does store the uploaded PDF file, but never touches the database.)
+ */
+
+const maxPages = () => Number.parseInt(process.env.PDF_IMPORT_MAX_PAGES, 10) || 1500;
+
+// User-facing copy: each sentence says what the admin should do next.
+const READ_ERROR_MESSAGES = {
+  password: () => 'This PDF is password-protected. Remove the password and upload it again.',
+  corrupt: () => 'This file could not be read as a PDF.',
+  'too-large': () =>
+    `This PDF has more than ${maxPages()} pages, which is the import limit. Split it into smaller files and import them one at a time.`,
+  timeout: () =>
+    'Reading this PDF took too long. Try again, or upload a smaller or simpler file.'
+};
+
+export const readErrorMessage = (reason) =>
+  (READ_ERROR_MESSAGES[reason] || READ_ERROR_MESSAGES.corrupt)();
+
+/** `detect` is injectable so tests can force the failure modes a fixture cannot. */
+export function createSyllabusImportRouter({ detect = detectStructure } = {}) {
+  const router = express.Router();
+
+  // POST /api/syllabus-import/analyze — multipart field `file` (PDF)
+  router.post('/analyze', ...adminOnly, (req, res) => {
+    pdfOnlyUpload.single('file')(req, res, async (err) => {
+      if (err) {
+        const tooBig = err.code === 'LIMIT_FILE_SIZE';
+        return res.status(tooBig ? 413 : 400).json({
+          message: tooBig
+            ? `File is too large (max ${process.env.MAX_UPLOAD_MB || 200} MB).`
+            : err.message || 'Upload failed.'
+        });
+      }
+      if (!req.file) return res.status(400).json({ message: 'No file received.' });
+
+      const storedPath = path.join(UPLOAD_DIR, req.file.filename);
+      try {
+        const buffer = await fs.promises.readFile(storedPath);
+        const fileHash = crypto.createHash('sha256').update(buffer).digest('hex');
+        const analysis = await detect(buffer, { fileHash });
+        return res.json({
+          file: {
+            url: publicUrl(req, req.file.filename),
+            filename: req.file.originalname,
+            pageCount: analysis.pageCount,
+            fileHash
+          },
+          ...analysis
+        });
+      } catch (e) {
+        // An unreadable PDF is not worth keeping on disk.
+        await fs.promises.unlink(storedPath).catch(() => {});
+        if (e instanceof PdfReadError) {
+          return res.status(400).json({ message: readErrorMessage(e.reason), reason: e.reason });
+        }
+        console.error('syllabus import analyze failed:', e);
+        return res.status(500).json({ message: 'Could not analyse this PDF.' });
+      }
+    });
+  });
+
+  // POST /api/syllabus-import/preview-merge — { syllabusId, analysis, removeMissingKeys? }
+  router.post('/preview-merge', ...adminOnly, async (req, res) => {
+    try {
+      const { syllabusId, analysis, removeMissingKeys = [] } = req.body || {};
+      if (!analysis || !Array.isArray(analysis.chapters)) {
+        return res.status(400).json({ message: 'An analysis with chapters is required.' });
+      }
+      if (!Array.isArray(removeMissingKeys)) {
+        return res.status(400).json({ message: 'removeMissingKeys must be an array.' });
+      }
+      // Syllabus _id is a string (`sys-…`), not an ObjectId, so any string is a legal id.
+      if (typeof syllabusId !== 'string' || !syllabusId) {
+        return res.status(404).json({ message: 'Syllabus not found.' });
+      }
+      // .lean(): the merge spreads and deep-compares chapters, so it needs plain
+      // objects, not hydrated subdocuments (getters, ObjectId wrappers, internal
+      // state). Lean also guarantees nothing here can be .save()d by accident.
+      const syllabus = await Syllabus.findById(syllabusId).lean();
+      if (!syllabus) return res.status(404).json({ message: 'Syllabus not found.' });
+
+      const chapters = syllabus.chapters || [];
+      res.json({
+        classification: classifyImport(chapters, analysis),
+        merged: applyImport(chapters, analysis, { file: analysis.file, removeMissingKeys })
+      });
+    } catch (e) {
+      console.error('syllabus import preview-merge failed:', e);
+      res.status(500).json({ message: 'Could not preview the import.' });
+    }
+  });
+
+  return router;
+}
+
+export default createSyllabusImportRouter();

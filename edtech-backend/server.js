@@ -4,6 +4,7 @@ import cors from 'cors';
 import connectDB from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import syllabusRoutes from './routes/syllabusRoutes.js';
+import syllabusImportRoutes from './routes/syllabusImportRoutes.js';
 import studentRoutes from './routes/studentRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
 import syllabusManagementRoutes from './routes/syllabusManagementRoutes.js';
@@ -76,6 +77,7 @@ app.get('/', (req, res) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/syllabus', syllabusRoutes);
+app.use('/api/syllabus-import', syllabusImportRoutes);
 app.use('/api/student', studentRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/syllabus-management', syllabusManagementRoutes);

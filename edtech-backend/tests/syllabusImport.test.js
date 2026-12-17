@@ -1,0 +1,265 @@
+// Run with: node --test tests/syllabusImport.test.js
+// HTTP layer over structure detection + merge. The defining property: analyze and
+// preview-merge never change syllabus data, so the review panel is safe to cancel.
+import { describe, it, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
+import express from 'express';
+import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+
+import { createSyllabusImportRouter } from '../routes/syllabusImportRoutes.js';
+import { UPLOAD_DIR } from '../routes/uploadRoutes.js';
+import { PdfReadError } from '../services/pdfStructureService.js';
+import { buildMatchKey } from '../utils/chapterStructure.js';
+import Syllabus from '../models/Syllabus.js';
+import Admin from '../models/Admin.js';
+import { withOutline } from './fixtures/makePdfFixtures.js';
+
+process.env.JWT_SECRET = 'test-jwt-secret';
+process.env.NODE_ENV = 'development';
+
+let mongod;
+let realServer;
+let stubServer;
+let realUrl;
+let stubUrl;
+let adminToken;
+let failWith = null;
+const uploaded = [];
+
+const listen = async (router) => {
+  const app = express();
+  app.use(express.json({ limit: '5mb' }));
+  app.use('/api/syllabus-import', router);
+  const server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  return { server, url: `http://127.0.0.1:${server.address().port}` };
+};
+
+before(async () => {
+  mongod = await MongoMemoryServer.create();
+  await mongoose.connect(mongod.getUri());
+  const admin = await Admin.create({ name: 'Admin', email: 'admin@example.com', password: 'secret123' });
+  adminToken = jwt.sign({ id: String(admin._id) }, process.env.JWT_SECRET, { expiresIn: '1h' });
+
+  ({ server: realServer, url: realUrl } = await listen(createSyllabusImportRouter()));
+  // Same router, but detection throws whatever a test asks for: fixtures cannot
+  // build an encrypted PDF or a 1500+ page one.
+  ({ server: stubServer, url: stubUrl } = await listen(
+    createSyllabusImportRouter({
+      detect: async () => {
+        throw failWith;
+      }
+    })
+  ));
+});
+
+after(async () => {
+  realServer?.close();
+  stubServer?.close();
+  for (const url of uploaded) fs.promises.unlink(path.join(UPLOAD_DIR, path.basename(url))).catch(() => {});
+  await mongoose.disconnect();
+  await mongod?.stop();
+});
+
+beforeEach(async () => {
+  await Syllabus.deleteMany({});
+});
+
+const upload = async (base, bytes, { token = adminToken, type = 'application/pdf', name = 'book.pdf' } = {}) => {
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type }), name);
+  const res = await fetch(`${base}/api/syllabus-import/analyze`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form
+  });
+  const body = await res.json().catch(() => null);
+  if (body?.file?.url) uploaded.push(body.file.url);
+  return { status: res.status, body };
+};
+
+const previewMerge = async (payload, token = adminToken) => {
+  const res = await fetch(`${realUrl}/api/syllabus-import/preview-merge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+    body: JSON.stringify(payload)
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+
+const handMade = {
+  title: 'Revision Strategy',
+  description: 'Watch this first.',
+  progress: 40,
+  topics: [{ name: 'How to revise', completed: true, resources: [] }],
+  resources: [{ title: 'Kickoff', type: 'video', url: 'https://youtu.be/abc', provider: 'youtube', duration: '12:30' }]
+};
+
+const seed = (chapters = [handMade]) =>
+  Syllabus.create({ board: 'cbse', class: '10', subjectName: 'Science', chapters });
+
+// Raw collection contents, so a stray write of any kind shows up.
+const snapshot = async () => JSON.stringify(await Syllabus.collection.find({}).toArray());
+
+// Seeds a syllabus holding one hand-made chapter plus the three imported ones.
+const seedImported = async () => {
+  const syllabus = await seed();
+  const { body: analysis } = await upload(realUrl, await withOutline());
+  const { body: first } = await previewMerge({ syllabusId: String(syllabus._id), analysis });
+  await Syllabus.updateOne({ _id: syllabus._id }, { $set: { chapters: first.merged } });
+  return { syllabus, analysis };
+};
+
+describe('POST /analyze', () => {
+  it('stores the PDF and returns detected chapters', async () => {
+    const { status, body } = await upload(realUrl, await withOutline());
+    assert.equal(status, 200);
+    assert.ok(new URL(body.file.url).pathname.startsWith('/uploads/'));
+    assert.match(body.file.fileHash, /^[0-9a-f]{64}$/);
+    assert.equal(body.file.pageCount, 40);
+    assert.equal(body.file.filename, 'book.pdf');
+    assert.equal(body.pageCount, 40);
+    assert.equal(body.detectedBy, 'outline');
+    assert.equal(body.chapters.length, 3);
+    assert.ok(fs.existsSync(path.join(UPLOAD_DIR, path.basename(body.file.url))));
+  });
+
+  it('writes nothing to the syllabus collection', async () => {
+    await seed();
+    const before = await snapshot();
+    const { status } = await upload(realUrl, await withOutline());
+    assert.equal(status, 200);
+    assert.equal(await snapshot(), before);
+  });
+
+  it('rejects a request with no token and one from a non-admin', async () => {
+    const pdf = await withOutline();
+    assert.equal((await upload(realUrl, pdf, { token: null })).status, 401);
+    const student = jwt.sign({ id: String(new mongoose.Types.ObjectId()) }, process.env.JWT_SECRET);
+    assert.ok([401, 403].includes((await upload(realUrl, pdf, { token: student })).status));
+  });
+
+  it('rejects a non-PDF upload with 400', async () => {
+    const { status } = await upload(realUrl, 'hello', { type: 'text/plain', name: 'a.txt' });
+    assert.equal(status, 400);
+  });
+
+  it('answers 400 with a readable message for bytes that are not a PDF', async () => {
+    const { status, body } = await upload(realUrl, 'this is not a pdf');
+    assert.equal(status, 400);
+    assert.equal(body.message, 'This file could not be read as a PDF.');
+  });
+
+  it('answers 400, not 500, with a password message for an encrypted PDF', async () => {
+    failWith = new PdfReadError('password', 'needs password');
+    const { status, body } = await upload(stubUrl, await withOutline());
+    assert.equal(status, 400);
+    assert.match(body.message, /password/i);
+  });
+
+  it('gives each PdfReadError reason its own actionable message', async () => {
+    process.env.PDF_IMPORT_MAX_PAGES = '1500';
+    const messages = {};
+    for (const reason of ['password', 'corrupt', 'too-large', 'timeout']) {
+      failWith = new PdfReadError(reason, 'x');
+      const { status, body } = await upload(stubUrl, await withOutline());
+      assert.equal(status, 400, reason);
+      messages[reason] = body.message;
+    }
+    assert.equal(new Set(Object.values(messages)).size, 4);
+    assert.match(messages['too-large'], /1500/);
+    assert.match(messages.timeout, /too long/i);
+    assert.doesNotMatch(messages.timeout, /pages/i);
+    assert.doesNotMatch(messages['too-large'], /too long/i);
+  });
+
+  it('removes the stored file when the PDF cannot be read', async () => {
+    const before = new Set(fs.readdirSync(UPLOAD_DIR));
+    await upload(realUrl, 'this is not a pdf');
+    assert.deepEqual(new Set(fs.readdirSync(UPLOAD_DIR)), before);
+  });
+});
+
+describe('POST /preview-merge', () => {
+  it('classifies against a stored syllabus', async () => {
+    const { syllabus, analysis } = await seedImported();
+    const reduced = { ...analysis, chapters: analysis.chapters.slice(0, 2) };
+    const { status, body } = await previewMerge({ syllabusId: String(syllabus._id), analysis: reduced });
+    assert.equal(status, 200);
+    assert.equal(body.classification.missing.length, 1);
+    assert.equal(body.classification.newChapters.length, 0);
+    assert.equal(body.classification.updates.length, 2);
+    assert.equal(body.classification.untouched.length, 1); // the hand-made chapter
+    assert.ok(Array.isArray(body.classification.skippedHandMade));
+  });
+
+  it('classifies every detected chapter as new against a syllabus with only hand-made chapters', async () => {
+    const syllabus = await seed();
+    const { body: analysis } = await upload(realUrl, await withOutline());
+    const { body } = await previewMerge({ syllabusId: String(syllabus._id), analysis });
+    assert.equal(body.classification.newChapters.length, 3);
+    assert.equal(body.merged.length, 4);
+  });
+
+  it('returns a merged array that keeps the hand-made chapter', async () => {
+    const { syllabus, analysis } = await seedImported();
+    const { body } = await previewMerge({ syllabusId: String(syllabus._id), analysis });
+    const kept = body.merged.find((c) => c.title === 'Revision Strategy');
+    assert.ok(kept);
+    assert.equal(kept.description, handMade.description);
+    assert.equal(kept.progress, 40);
+    assert.equal(kept.topics[0].name, 'How to revise');
+    assert.equal(kept.topics[0].completed, true);
+    assert.equal(kept.resources[0].url, handMade.resources[0].url);
+    assert.equal(body.merged.length, 4);
+  });
+
+  it('honours removeMissingKeys', async () => {
+    const { syllabus, analysis } = await seedImported();
+    const reduced = { ...analysis, chapters: analysis.chapters.slice(0, 2) };
+    const stored = await Syllabus.findById(syllabus._id).lean();
+    const dropped = stored.chapters.find((c) => c.source?.importKey === analysis.chapters[2].importKey);
+    assert.ok(dropped, 'the third imported chapter is stored');
+
+    const kept = await previewMerge({ syllabusId: String(syllabus._id), analysis: reduced });
+    assert.ok(kept.body.merged.some((c) => c.title === dropped.title));
+
+    const removed = await previewMerge({
+      syllabusId: String(syllabus._id),
+      analysis: reduced,
+      removeMissingKeys: [buildMatchKey(dropped.title)]
+    });
+    assert.ok(!removed.body.merged.some((c) => c.title === dropped.title));
+    assert.equal(removed.body.merged.length, kept.body.merged.length - 1);
+  });
+
+  it('writes nothing', async () => {
+    const { syllabus, analysis } = await seedImported();
+    const before = await snapshot();
+    const reduced = { ...analysis, chapters: analysis.chapters.slice(0, 1) };
+    const { status } = await previewMerge({
+      syllabusId: String(syllabus._id),
+      analysis: reduced,
+      removeMissingKeys: [buildMatchKey(analysis.chapters[1].title)]
+    });
+    assert.equal(status, 200);
+    assert.equal(await snapshot(), before);
+  });
+
+  it('404s for an unknown or malformed syllabusId', async () => {
+    const analysis = { chapters: [], file: {} };
+    const unknown = await previewMerge({ syllabusId: String(new mongoose.Types.ObjectId()), analysis });
+    assert.equal(unknown.status, 404);
+    assert.equal((await previewMerge({ syllabusId: 'nope', analysis })).status, 404);
+  });
+
+  it('400s without an analysis and rejects non-admins', async () => {
+    const syllabus = await seed();
+    assert.equal((await previewMerge({ syllabusId: String(syllabus._id) })).status, 400);
+    assert.equal((await previewMerge({ syllabusId: String(syllabus._id), analysis: { chapters: [] } }, null)).status, 401);
+  });
+});

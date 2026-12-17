@@ -31,7 +31,7 @@ const EXT = {
   'video/x-matroska': '.mkv'
 };
 
-const storage = multer.diskStorage({
+export const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOAD_DIR),
   filename: (req, file, cb) => {
     const ext = EXT[file.mimetype] || path.extname(file.originalname).toLowerCase().slice(0, 8);
@@ -54,8 +54,18 @@ const upload = multer({
   limits: { fileSize: Number(process.env.MAX_UPLOAD_MB || 200) * 1024 * 1024, files: 1 }
 });
 
+// Same storage and size cap, filter pinned to PDFs, for the syllabus importer.
+export const pdfOnlyUpload = multer({
+  storage,
+  fileFilter: (req, file, cb) =>
+    file.mimetype === 'application/pdf'
+      ? cb(null, true)
+      : cb(new Error(`Unsupported file type: ${file.mimetype}`)),
+  limits: { fileSize: Number(process.env.MAX_UPLOAD_MB || 200) * 1024 * 1024, files: 1 }
+});
+
 /** Absolute URL for the stored file, so the student app can load it cross-origin. */
-const publicUrl = (req, filename) => {
+export const publicUrl = (req, filename) => {
   const base = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
   return `${base}/uploads/${filename}`;
 };
