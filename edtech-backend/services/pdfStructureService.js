@@ -4,12 +4,15 @@
 // Detection runs in tiers, best first, and this is the only module that touches
 // pdfjs-dist. Tier 1 (implemented here) reads the PDF's own bookmark outline,
 // which most published textbooks carry and which is exact. Later tiers (table
-// of contents scan, AI) slot in behind the same detectStructure signature when
+// of contents / heading scan, AI) slot in behind the same detectStructure signature when
 // the outline is absent. All the pure logic (page ranges, outline walking,
 // import keys) lives in utils/chapterStructure.js.
 //
 // Limits: PDF_IMPORT_MAX_PAGES (default 1500) and PDF_IMPORT_TIMEOUT_MS
 // (default 60000). Both are read per call so they can be tuned without a restart.
+//
+// Tier 2 (no outline) reads page text here and hands plain PageText to
+// utils/headingDetection.js, which decides what is a heading.
 //
 // pdfjs-dist is loaded from its legacy build: the default build assumes a
 // browser and fails under Node.
@@ -20,6 +23,12 @@ import {
   normaliseTitle,
   outlineToChapters,
 } from '../utils/chapterStructure.js';
+import {
+  calibrateOffset,
+  headingsToChapters,
+  parseTableOfContents,
+  scanHeadings,
+} from '../utils/headingDetection.js';
 
 export class PdfReadError extends Error {
   /**
@@ -72,6 +81,74 @@ async function buildPageLookup(pdf, outline) {
   return (dest) => pages.get(dest) ?? null;
 }
 
+// Lines closer than this in y (PDF points) are one line of text; text items on
+// the same baseline differ by rounding, not by design.
+const SAME_LINE_TOLERANCE = 2;
+// Extraction is CPU-bound and synchronous per page; yielding keeps the timeout
+// timer and other requests alive on a large book.
+const YIELD_EVERY_PAGES = 25;
+
+// Groups pdfjs text items into lines: { text, fontSize, yRatio } with yRatio 0
+// at the top of the page and fontSize the largest item on the line.
+async function extractPageText(pdf) {
+  const pages = [];
+  for (let n = 1; n <= pdf.numPages; n += 1) {
+    const page = await pdf.getPage(n);
+    const height = page.getViewport({ scale: 1 }).height;
+    const { items } = await page.getTextContent();
+    const rows = [];
+    for (const item of items) {
+      if (typeof item.str !== 'string' || !item.str.trim()) continue;
+      const [, , , d, x, y] = item.transform;
+      const size = Math.abs(item.height || d) || 0;
+      const row = rows.find((r) => Math.abs(r.y - y) <= SAME_LINE_TOLERANCE);
+      if (row) {
+        row.parts.push({ x, str: item.str });
+        row.fontSize = Math.max(row.fontSize, size);
+      } else {
+        rows.push({ y, fontSize: size, parts: [{ x, str: item.str }] });
+      }
+    }
+    rows.sort((a, b) => b.y - a.y);
+    pages.push({
+      page: n,
+      lines: rows.map((r) => ({
+        text: r.parts.sort((a, b) => a.x - b.x).map((p) => p.str).join(' '),
+        fontSize: r.fontSize,
+        yRatio: height > 0 ? Math.min(1, Math.max(0, 1 - r.y / height)) : 0.5,
+      })),
+    });
+    if (n % YIELD_EVERY_PAGES === 0) await new Promise((resolve) => setImmediate(resolve));
+    page.cleanup?.();
+  }
+  return pages;
+}
+
+// Tier 2. The TOC gives printed page numbers; the offset turns them into PDF
+// pages. Fewer than two chapters from it means the TOC was missing or
+// unusable, so the heading scan gets a turn. If the TOC found one chapter and
+// the scan found more, the two disagree, which lowers confidence.
+function fromTextStructure(pages) {
+  const entries = parseTableOfContents(pages);
+  const offset = calibrateOffset(entries, pages);
+  const tocChapters = entries.map((e) => ({
+    title: e.title,
+    pageStart: e.printedPage + offset,
+    topics: [],
+  }));
+  const warnings = [];
+  const validToc = tocChapters.filter((c) => c.pageStart >= 1 && c.pageStart <= pages.length);
+  if (validToc.length >= 2) return { chapters: validToc, confidence: 'medium', warnings };
+
+  const scanned = headingsToChapters(scanHeadings(pages));
+  if (scanned.length < 2) return { chapters: [], confidence: 'low', warnings };
+  if (validToc.length > 0) {
+    warnings.push('The table of contents and the page headings disagree about the chapters');
+    return { chapters: scanned, confidence: 'low', warnings };
+  }
+  return { chapters: scanned, confidence: 'medium', warnings };
+}
+
 function fromOutline(chapters, pageCount, fileHash) {
   const ranges = computePageRanges(chapters, pageCount);
   const byStart = new Map();
@@ -121,11 +198,30 @@ async function parse(buffer, { fileHash, loadDocument }, held) {
   }
 
   const resolvePage = await buildPageLookup(pdf, outline);
-  const chapters = fromOutline(outlineToChapters(outline, resolvePage), pageCount, fileHash);
-  if (chapters.length) {
-    return { pageCount, detectedBy: 'outline', confidence: 'high', warnings, chapters };
+  const outlineChapters = fromOutline(outlineToChapters(outline, resolvePage), pageCount, fileHash);
+  const outlineResult = outlineChapters.length
+    ? { pageCount, detectedBy: 'outline', confidence: 'high', warnings, chapters: outlineChapters }
+    : { pageCount, detectedBy: 'none', confidence: 'low', warnings, chapters: [] };
+  if (outlineChapters.length >= 2) return outlineResult;
+
+  let text;
+  try {
+    text = fromTextStructure(await extractPageText(pdf));
+  } catch {
+    // Unreadable page text must not sink an import that tier 1 can still answer.
+    return { ...outlineResult, warnings: [...warnings, 'The PDF text could not be read'] };
   }
-  return { pageCount, detectedBy: 'none', confidence: 'low', warnings, chapters: [] };
+  const textChapters = fromOutline(text.chapters, pageCount, fileHash);
+  if (textChapters.length >= 2) {
+    return {
+      pageCount,
+      detectedBy: 'toc',
+      confidence: text.confidence,
+      warnings: [...warnings, ...text.warnings],
+      chapters: textChapters,
+    };
+  }
+  return outlineResult;
 }
 
 /**

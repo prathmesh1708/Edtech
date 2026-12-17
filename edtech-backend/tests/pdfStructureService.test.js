@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { detectStructure, PdfReadError } from '../services/pdfStructureService.js';
-import { withOutline, plain, empty } from './fixtures/makePdfFixtures.js';
+import { withOutline, withTocNoOutline, plain, empty } from './fixtures/makePdfFixtures.js';
 
 afterEach(() => {
   delete process.env.PDF_IMPORT_MAX_PAGES;
@@ -23,6 +23,19 @@ test('reads chapters from the PDF outline', async () => {
   assert.deepEqual(result.chapters[0].topics[0], { name: 'Euclid division lemma', pageStart: 3 });
   for (const chapter of result.chapters) assert.ok(chapter.importKey);
   assert.equal(new Set(result.chapters.map((c) => c.importKey)).size, 3);
+});
+
+test('falls back to the table of contents, correcting for front matter', async () => {
+  const result = await detectStructure(await withTocNoOutline(), { fileHash: 'h1' });
+  assert.equal(result.detectedBy, 'toc');
+  assert.equal(result.confidence, 'medium');
+  assert.equal(result.chapters.length, 5);
+  // Printed page 1 is PDF page 4: the offset of 3 was calibrated, not assumed.
+  assert.equal(result.chapters[0].pageStart, 4);
+  assert.equal(result.chapters[0].pageEnd, 6);
+  assert.equal(result.chapters[4].pageStart, 16);
+  assert.equal(result.chapters[4].pageEnd, 20);
+  assert.ok(result.chapters[0].importKey);
 });
 
 test('reports no structure for a PDF with no outline', async () => {

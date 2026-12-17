@@ -1,7 +1,7 @@
 // Builds small PDFs in memory for the structure-detection tests, so no binary
 // fixtures live in the repo. pdf-lib cannot write encrypted PDFs, so the
 // password path is tested by stubbing the loader instead (see the test file).
-import { PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFNumber, PDFString, StandardFonts } from 'pdf-lib';
 
 async function blankPdf(pageCount) {
   const doc = await PDFDocument.create();
@@ -75,4 +75,26 @@ export async function plain() {
 // One blank page.
 export async function empty() {
   return Buffer.from(await (await blankPdf(1)).save());
+}
+
+// 20 pages, no outline. Page 2 is a table of contents whose printed numbers
+// run 1,4,7,10,13; the chapters really open on PDF pages 4,7,10,13,16, so the
+// front-matter offset is 3.
+export async function withTocNoOutline() {
+  const doc = await blankPdf(20);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const titles = ['Chemical Reactions', 'Acids and Bases', 'Metals', 'Carbon Compounds', 'Life Processes'];
+  const pages = doc.getPages();
+
+  pages[1].drawText('Contents', { x: 20, y: 360, size: 14, font });
+  titles.forEach((title, i) => {
+    pages[1].drawText(`Chapter ${i + 1} ${title} .......... ${1 + i * 3}`, {
+      x: 20,
+      y: 330 - i * 20,
+      size: 10,
+      font,
+    });
+    pages[3 + i * 3].drawText(`Chapter ${i + 1} ${title}`, { x: 20, y: 360, size: 20, font });
+  });
+  return Buffer.from(await doc.save());
 }
