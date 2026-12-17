@@ -1,6 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { detectStructure, PdfReadError } from '../services/pdfStructureService.js';
+import { GeminiError } from '../services/geminiService.js';
 import { withOutline, withTocNoOutline, plain, empty } from './fixtures/makePdfFixtures.js';
 
 afterEach(() => {
@@ -242,4 +243,144 @@ test('a table of contents that cannot be anchored is reported with low confidenc
   assert.equal(result.confidence, 'low');
   assert.equal(result.chapters.length, 5);
   assert.ok(result.warnings.some((w) => /may be off/.test(w)));
+});
+
+// A text-bearing book with no outline and no detectable headings: every page
+// carries one plain body line, so tiers 1-2 find nothing and AI is consulted.
+function bodyTextLoader(numPages = 40) {
+  return stubLoader({
+    numPages,
+    outline: null,
+    getPage: async (n) => ({
+      getViewport: () => ({ height: 400 }),
+      getTextContent: async () => ({
+        items: [{ str: `some body text on page ${n}`, height: 10, transform: [10, 0, 0, 10, 20, 200] }],
+      }),
+    }),
+  });
+}
+
+test('falls back to AI when outline and headings find nothing', async () => {
+  const { loadDocument } = bodyTextLoader();
+  let seen;
+  const ai = async (request) => {
+    seen = request;
+    return {
+      chapters: [
+        { title: 'A', startPage: 1, topics: [{ name: 'T', startPage: 3 }] },
+        { title: 'B', startPage: 21, topics: [] },
+      ],
+    };
+  };
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai });
+  assert.equal(result.detectedBy, 'ai');
+  assert.equal(result.confidence, 'low');
+  assert.equal(result.chapters.length, 2);
+  assert.equal(result.chapters[0].pageEnd, 20);
+  assert.equal(result.chapters[1].pageEnd, 40);
+  assert.deepEqual(result.chapters[0].topics, [{ name: 'T', pageStart: 3 }]);
+  assert.ok(result.chapters[0].importKey);
+  assert.match(seen.prompt, /\[page 1\]\nsome body text on page 1/);
+  assert.ok(seen.responseSchema && seen.systemInstruction);
+});
+
+test('only the first 20 pages are sent in full, the rest are truncated', async () => {
+  const long = 'x'.repeat(500);
+  const { loadDocument } = stubLoader({
+    numPages: 30,
+    outline: null,
+    getPage: async () => ({
+      getViewport: () => ({ height: 400 }),
+      getTextContent: async () => ({ items: [{ str: long, height: 10, transform: [10, 0, 0, 10, 20, 200] }] }),
+    }),
+  });
+  let prompt;
+  const ai = async (request) => {
+    prompt = request.prompt;
+    return { chapters: [] };
+  };
+  await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai });
+  const section = (n) => prompt.split('\n\n').find((s) => s.startsWith(`[page ${n}]`));
+  assert.equal(section(20).length, '[page 20]\n'.length + 500);
+  assert.equal(section(21).length, '[page 21]\n'.length + 200);
+});
+
+// REVIEW FOCUS 5
+test('clamps and sorts AI page numbers', async () => {
+  const { loadDocument } = bodyTextLoader(40);
+  const ai = async () => ({
+    chapters: [
+      { title: 'Late', startPage: 60 },
+      { title: 'Zero', startPage: 0 },
+      { title: 'Far', startPage: 9999 },
+      { title: 'First', startPage: 1 },
+      { title: 'Fractional', startPage: 12.7, topics: [{ name: 'Off', startPage: 500 }] },
+      { title: 'Text', startPage: 'abc' },
+      { title: 'Missing' },
+    ],
+  });
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai });
+  assert.equal(result.detectedBy, 'ai');
+  const starts = result.chapters.map((c) => c.pageStart);
+  assert.deepEqual(starts, [...starts].sort((a, b) => a - b));
+  assert.equal(new Set(starts).size, starts.length);
+  for (const c of result.chapters) {
+    assert.ok(c.pageStart >= 1 && c.pageStart <= 40);
+    assert.ok(Number.isInteger(c.pageStart) && Number.isInteger(c.pageEnd));
+    assert.ok(c.pageEnd >= c.pageStart);
+    assert.ok(!Number.isNaN(c.pageStart + c.pageEnd));
+  }
+  assert.deepEqual(starts, [1, 12, 40]);
+  assert.equal(result.chapters.at(-1).pageEnd, 40);
+  // Topic start pages are clamped the same way as chapter starts.
+  assert.deepEqual(result.chapters[1].topics, [{ name: 'Off', pageStart: 40 }]);
+});
+
+test('skips AI when it is not configured and reports none', async () => {
+  const { loadDocument } = bodyTextLoader();
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai: null });
+  assert.equal(result.detectedBy, 'none');
+  assert.deepEqual(result.chapters, []);
+  assert.ok(result.warnings.some((w) => /add chapters manually/i.test(w)));
+});
+
+test('a Gemini failure falls through to none with a warning instead of rejecting', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { loadDocument } = bodyTextLoader();
+  const ai = async () => {
+    throw new GeminiError('QUOTA', 429);
+  };
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai });
+  assert.equal(result.detectedBy, 'none');
+  assert.deepEqual(result.chapters, []);
+  assert.ok(result.warnings.some((w) => /QUOTA/.test(w) && /manually/i.test(w)));
+});
+
+test('an AI answer with fewer than two usable chapters reports none', async () => {
+  const { loadDocument } = bodyTextLoader();
+  const ai = async () => ({ chapters: [{ title: 'Only', startPage: 3 }] });
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai });
+  assert.equal(result.detectedBy, 'none');
+  assert.ok(result.warnings.some((w) => /manually/i.test(w)));
+});
+
+test('a bug outside the Gemini call is not swallowed', async () => {
+  const { loadDocument } = bodyTextLoader();
+  const ai = async () => {
+    throw new TypeError('our own bug');
+  };
+  await assert.rejects(detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument, ai }), TypeError);
+});
+
+test('a PDF with no extractable text reports the scan warning and never calls AI', async () => {
+  let called = false;
+  const ai = async () => {
+    called = true;
+    return { chapters: [] };
+  };
+  const result = await detectStructure(await empty(), { fileHash: 'h', ai });
+  assert.deepEqual(result.chapters, []);
+  assert.equal(result.detectedBy, 'none');
+  assert.match(result.warnings[0], /no extractable text/i);
+  assert.equal(called, false);
 });

@@ -11,6 +11,11 @@
 // Limits: PDF_IMPORT_MAX_PAGES (default 1500) and PDF_IMPORT_TIMEOUT_MS
 // (default 60000). Both are read per call so they can be tuned without a restart.
 //
+// Tier 3 asks Gemini, only when tiers 1-2 find fewer than two chapters and an
+// AI client is available. It is a fallback: nothing above requires it, and a
+// failed or unconfigured AI ends in tier 4 (a warning, no chapters), never an
+// error, so the admin can still build chapters by hand.
+//
 // Tier 2 (no outline) reads page text here and hands plain PageText to
 // utils/headingDetection.js, which decides what is a heading.
 //
@@ -23,6 +28,7 @@ import {
   normaliseTitle,
   outlineToChapters,
 } from '../utils/chapterStructure.js';
+import { GeminiError, generateJson, isGeminiConfigured } from './geminiService.js';
 import {
   calibrateOffset,
   findFirstEntryPage,
@@ -179,7 +185,101 @@ function fromOutline(chapters, pageCount, fileHash) {
   });
 }
 
-async function parse(buffer, { fileHash, loadDocument }, held) {
+const AI_FULL_TEXT_PAGES = 20;
+const AI_SNIPPET_CHARS = 200;
+
+const AI_SYSTEM_INSTRUCTION =
+  'You read the text of a textbook PDF and list its chapters. Each page is prefixed [page N], ' +
+  'where N is the 1-based PDF page number, not the number printed on the page. ' +
+  'Return only real chapters, in book order, each with the PDF page where it starts and, ' +
+  'when clear, its main topics with their start pages. Do not invent chapters.';
+
+const AI_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    chapters: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          title: { type: 'STRING' },
+          startPage: { type: 'INTEGER' },
+          topics: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: { name: { type: 'STRING' }, startPage: { type: 'INTEGER' } },
+              required: ['name', 'startPage'],
+            },
+          },
+        },
+        required: ['title', 'startPage'],
+      },
+    },
+  },
+  required: ['chapters'],
+};
+
+// The front of a book holds the contents and the first chapters, so those pages
+// go in whole; the rest only need enough text to recognise a chapter opening.
+function buildAiPrompt(pages) {
+  return pages
+    .map(({ page, lines }) => {
+      const text = lines.map((l) => l.text).join('\n');
+      return `[page ${page}]\n${page <= AI_FULL_TEXT_PAGES ? text : text.slice(0, AI_SNIPPET_CHARS)}`;
+    })
+    .join('\n\n');
+}
+
+// Models return page numbers that are out of range, fractional, or not numbers
+// at all. A start page is clamped into the document rather than dropped, so a
+// chapter the model placed badly still reaches the admin; an entry with no
+// usable number or title is discarded.
+const clampPage = (value, pageCount) => {
+  const n = Number(value);
+  if (value == null || value === '' || !Number.isFinite(n)) return null;
+  return Math.min(pageCount, Math.max(1, Math.trunc(n)));
+};
+
+function sanitiseAiChapters(raw, pageCount) {
+  if (!Array.isArray(raw?.chapters)) return [];
+  const chapters = [];
+  for (const entry of raw.chapters) {
+    const title = typeof entry?.title === 'string' ? entry.title.trim() : '';
+    const pageStart = clampPage(entry?.startPage, pageCount);
+    if (!title || pageStart == null) continue;
+    const topics = [];
+    for (const topic of Array.isArray(entry.topics) ? entry.topics : []) {
+      const name = typeof topic?.name === 'string' ? topic.name.trim() : '';
+      const topicStart = clampPage(topic?.startPage, pageCount);
+      if (name && topicStart != null) topics.push({ name, pageStart: topicStart });
+    }
+    chapters.push({ title, pageStart, topics });
+  }
+  return chapters;
+}
+
+// Tier 3. Returns { chapters } on success, or { warning } when AI could not
+// help. Only the Gemini call is guarded; sanitising its answer is our logic.
+async function fromAi(ai, pages, pageCount, fileHash) {
+  let raw;
+  try {
+    raw = await ai({
+      systemInstruction: AI_SYSTEM_INSTRUCTION,
+      prompt: buildAiPrompt(pages),
+      responseSchema: AI_RESPONSE_SCHEMA,
+    });
+  } catch (err) {
+    if (!(err instanceof GeminiError)) throw err;
+    console.error('AI chapter detection failed:', err);
+    return { warning: `AI chapter detection was unavailable (${err.kind}). Add chapters manually.` };
+  }
+  const chapters = fromOutline(sanitiseAiChapters(raw, pageCount), pageCount, fileHash);
+  if (chapters.length < 2) return { warning: 'AI could not find chapters in this PDF. Add chapters manually.' };
+  return { chapters };
+}
+
+async function parse(buffer, { fileHash, loadDocument, ai }, held) {
   let pdf;
   try {
     // pdfjs takes ownership of the array it is given, so hand it a copy.
@@ -232,7 +332,34 @@ async function parse(buffer, { fileHash, loadDocument }, held) {
       chapters: textChapters,
     };
   }
-  return outlineResult;
+
+  // Tier 4. A scan has no text layer, so there is nothing to send to AI either.
+  if (!pages.some((p) => p.lines.length > 0)) {
+    return {
+      ...outlineResult,
+      warnings: [
+        ...warnings,
+        'The PDF has no extractable text (it may be a scan). Add chapters manually; the PDF stays attached.',
+      ],
+    };
+  }
+  if (!ai) {
+    return {
+      ...outlineResult,
+      warnings: [...warnings, 'No chapters were detected. Add chapters manually; the PDF stays attached.'],
+    };
+  }
+  const aiResult = await fromAi(ai, pages, pageCount, fileHash);
+  if (aiResult.chapters) {
+    return {
+      pageCount,
+      detectedBy: 'ai',
+      confidence: 'low',
+      warnings: [...warnings, 'Chapters were suggested by AI; check them before saving'],
+      chapters: aiResult.chapters,
+    };
+  }
+  return { ...outlineResult, warnings: [...warnings, aiResult.warning] };
 }
 
 /**
@@ -240,11 +367,12 @@ async function parse(buffer, { fileHash, loadDocument }, held) {
  * @param {object} options
  * @param {string} options.fileHash identity of the file, folded into import keys
  * @param {Function} [options.loadDocument] pdfjs getDocument stand-in (tests)
- * @param {object} [options.ai] reserved for the AI tier
+ * @param {Function|null} [options.ai] generateJson stand-in. Defaults to the real
+ *   Gemini client when it is configured, else null, which skips tier 3.
  */
 export async function detectStructure(
   buffer,
-  { fileHash, loadDocument = defaultLoadDocument, ai } = {}, // eslint-disable-line no-unused-vars
+  { fileHash, loadDocument = defaultLoadDocument, ai = isGeminiConfigured() ? generateJson : null } = {},
 ) {
   const timeoutMs = envInt('PDF_IMPORT_TIMEOUT_MS', 60000);
   let timer;
@@ -257,7 +385,7 @@ export async function detectStructure(
   // Held out here so every exit (success, error, timeout) can release it.
   const held = { task: null };
   try {
-    return await Promise.race([parse(buffer, { fileHash, loadDocument }, held), timeout]);
+    return await Promise.race([parse(buffer, { fileHash, loadDocument, ai }, held), timeout]);
   } finally {
     clearTimeout(timer);
     await Promise.resolve(held.task?.destroy?.()).catch(() => {});
