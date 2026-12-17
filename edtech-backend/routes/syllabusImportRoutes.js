@@ -52,14 +52,15 @@ export function createSyllabusImportRouter({ detect = detectStructure } = {}) {
         const buffer = await fs.promises.readFile(storedPath);
         const fileHash = crypto.createHash('sha256').update(buffer).digest('hex');
         const analysis = await detect(buffer, { fileHash });
+        // `file` goes last so server-computed values always win over the analysis.
         return res.json({
+          ...analysis,
           file: {
             url: publicUrl(req, req.file.filename),
             filename: req.file.originalname,
             pageCount: analysis.pageCount,
             fileHash
-          },
-          ...analysis
+          }
         });
       } catch (e) {
         // An unreadable PDF is not worth keeping on disk.
@@ -79,6 +80,10 @@ export function createSyllabusImportRouter({ detect = detectStructure } = {}) {
       const { syllabusId, analysis, removeMissingKeys = [] } = req.body || {};
       if (!analysis || !Array.isArray(analysis.chapters)) {
         return res.status(400).json({ message: 'An analysis with chapters is required.' });
+      }
+      const f = analysis.file;
+      if (!f || typeof f.url !== 'string' || !f.url || typeof f.fileHash !== 'string' || !f.fileHash) {
+        return res.status(400).json({ message: 'analysis.file with a url and fileHash is required.' });
       }
       if (!Array.isArray(removeMissingKeys)) {
         return res.status(400).json({ message: 'removeMissingKeys must be an array.' });

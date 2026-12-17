@@ -16,6 +16,7 @@ import { PdfReadError } from '../services/pdfStructureService.js';
 import { buildMatchKey } from '../utils/chapterStructure.js';
 import Syllabus from '../models/Syllabus.js';
 import Admin from '../models/Admin.js';
+import User from '../models/User.js';
 import { withOutline } from './fixtures/makePdfFixtures.js';
 
 process.env.JWT_SECRET = 'test-jwt-secret';
@@ -27,6 +28,7 @@ let stubServer;
 let realUrl;
 let stubUrl;
 let adminToken;
+let studentToken;
 let failWith = null;
 const uploaded = [];
 
@@ -44,6 +46,9 @@ before(async () => {
   await mongoose.connect(mongod.getUri());
   const admin = await Admin.create({ name: 'Admin', email: 'admin@example.com', password: 'secret123' });
   adminToken = jwt.sign({ id: String(admin._id) }, process.env.JWT_SECRET, { expiresIn: '1h' });
+
+  const student = await User.create({ name: 'Student', email: 'student@example.com', password: 'secret123', role: 'student' });
+  studentToken = jwt.sign({ id: String(student._id) }, process.env.JWT_SECRET, { expiresIn: '1h' });
 
   ({ server: realServer, url: realUrl } = await listen(createSyllabusImportRouter()));
   // Same router, but detection throws whatever a test asks for: fixtures cannot
@@ -136,11 +141,18 @@ describe('POST /analyze', () => {
     assert.equal(await snapshot(), before);
   });
 
-  it('rejects a request with no token and one from a non-admin', async () => {
+  it('rejects no token with exactly 401 and a real non-admin with exactly 403', async () => {
     const pdf = await withOutline();
     assert.equal((await upload(realUrl, pdf, { token: null })).status, 401);
-    const student = jwt.sign({ id: String(new mongoose.Types.ObjectId()) }, process.env.JWT_SECRET);
-    assert.ok([401, 403].includes((await upload(realUrl, pdf, { token: student })).status));
+    assert.equal((await upload(realUrl, pdf, { token: studentToken })).status, 403);
+  });
+
+  it('gives the same PDF the same fileHash every time', async () => {
+    const pdf = await withOutline();
+    const a = await upload(realUrl, pdf);
+    const b = await upload(realUrl, pdf);
+    assert.equal(a.body.file.fileHash, b.body.file.fileHash);
+    assert.notEqual(a.body.file.url, b.body.file.url);
   });
 
   it('rejects a non-PDF upload with 400', async () => {
@@ -241,17 +253,18 @@ describe('POST /preview-merge', () => {
     const { syllabus, analysis } = await seedImported();
     const before = await snapshot();
     const reduced = { ...analysis, chapters: analysis.chapters.slice(0, 1) };
-    const { status } = await previewMerge({
+    const { status, body } = await previewMerge({
       syllabusId: String(syllabus._id),
       analysis: reduced,
       removeMissingKeys: [buildMatchKey(analysis.chapters[1].title)]
     });
     assert.equal(status, 200);
+    assert.ok(body.merged.length > 0);
     assert.equal(await snapshot(), before);
   });
 
   it('404s for an unknown or malformed syllabusId', async () => {
-    const analysis = { chapters: [], file: {} };
+    const analysis = { chapters: [], file: { url: 'u', fileHash: 'h' } };
     const unknown = await previewMerge({ syllabusId: String(new mongoose.Types.ObjectId()), analysis });
     assert.equal(unknown.status, 404);
     assert.equal((await previewMerge({ syllabusId: 'nope', analysis })).status, 404);
@@ -261,5 +274,14 @@ describe('POST /preview-merge', () => {
     const syllabus = await seed();
     assert.equal((await previewMerge({ syllabusId: String(syllabus._id) })).status, 400);
     assert.equal((await previewMerge({ syllabusId: String(syllabus._id), analysis: { chapters: [] } }, null)).status, 401);
+    assert.equal((await previewMerge({ syllabusId: String(syllabus._id), analysis: { chapters: [] } }, studentToken)).status, 403);
+  });
+
+  it('400s, not 500, when analysis.file is missing but chapters are present', async () => {
+    const { syllabus, analysis } = await seedImported();
+    const { file, ...noFile } = analysis;
+    const res = await previewMerge({ syllabusId: String(syllabus._id), analysis: noFile });
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /file/);
   });
 });
