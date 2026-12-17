@@ -9,6 +9,8 @@ import Button from '../../../components/common/Button/Button';
 import Badge from '../../../components/common/Badge/Badge';
 import { normalizeResources, cleanResourcesForSave, detectProvider, toEmbedUrl } from '../../../../utils/resourceUtils';
 import { uploadResourceFile, UPLOAD_ACCEPT, MAX_UPLOAD_MB } from '../../../../models/services/uploadService';
+import { analyzePdf } from '../../../../models/services/syllabusImportService';
+import ImportFromPdfPanel from './ImportFromPdfPanel';
 
 const COLOR_OPTIONS = [
   '#4F6EF7', '#22C55E', '#F59E0B', '#EF4444', '#7C5CFC', '#3B82F6', '#10B981', '#EC4899', '#6366F1', '#14B8A6'
@@ -301,6 +303,22 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
   );
 };
 
+// Stored chapter -> form chapter. `source` is carried so a PDF-imported chapter or topic is
+// still recognised as import-owned (and hand-made ones as untouchable) after the next Save.
+const toFormChapter = (ch) => ({
+  ...(ch._id ? { _id: ch._id } : {}),
+  title: ch.title || '',
+  description: ch.description || '',
+  progress: ch.progress || 0,
+  ...(ch.source ? { source: ch.source } : {}),
+  resources: normalizeResources(ch.resources),
+  topics: ch.topics && ch.topics.length > 0
+    ? ch.topics.map(t => (typeof t === 'string'
+        ? { name: t, resources: [] }
+        : { ...(t._id ? { _id: t._id } : {}), name: t.name, completed: Boolean(t.completed), ...(t.source ? { source: t.source } : {}), resources: normalizeResources(t.resources) }))
+    : [{ name: 'Topic 1', resources: [] }]
+});
+
 const SyllabusManagement = () => {
   const { selectedBoard, setSelectedBoard, selectedClass, setSelectedClass, refreshSubjects } = useSyllabusState();
   const [syllabusList, setSyllabusList] = useState([]);
@@ -324,6 +342,11 @@ const SyllabusManagement = () => {
   });
 
   const toast = useToast();
+
+  // PDF import: the analysis awaiting review, and the picker/progress state.
+  const [importAnalysis, setImportAnalysis] = useState(null);
+  const [importProgress, setImportProgress] = useState(null);
+  const importInputRef = useRef(null);
 
   // An admin account has no class of its own, so the shared context starts with none
   // chosen. The dropdown would still paint its first option ("Class 1") while the list
@@ -359,6 +382,7 @@ const SyllabusManagement = () => {
 
   const openAddModal = () => {
     setEditingId(null);
+    setImportAnalysis(null);
     setFormData({
       board: selectedBoard || 'cbse',
       class: selectedClass || '10',
@@ -376,6 +400,7 @@ const SyllabusManagement = () => {
 
   const openEditModal = (item) => {
     setEditingId(item._id);
+    setImportAnalysis(null);
     setFormData({
       board: item.board || 'cbse',
       class: item.class || '10',
@@ -384,20 +409,34 @@ const SyllabusManagement = () => {
       description: item.description || '',
       color: item.color || '#4F6EF7',
       status: item.status || 'Published',
-      chapters: item.chapters && item.chapters.length > 0 ? item.chapters.map(ch => ({
-        ...(ch._id ? { _id: ch._id } : {}),
-        title: ch.title || '',
-        description: ch.description || '',
-        progress: ch.progress || 0,
-        resources: normalizeResources(ch.resources),
-        topics: ch.topics && ch.topics.length > 0
-          ? ch.topics.map(t => (typeof t === 'string'
-              ? { name: t, resources: [] }
-              : { ...(t._id ? { _id: t._id } : {}), name: t.name, completed: Boolean(t.completed), resources: normalizeResources(t.resources) }))
-          : [{ name: 'Topic 1', resources: [] }]
-      })) : [{ title: 'Chapter 1: Fundamentals', description: '', progress: 0, resources: [], topics: [{ name: 'Topic 1', resources: [] }] }]
+      chapters: item.chapters && item.chapters.length > 0 ? item.chapters.map(toFormChapter) : [{ title: 'Chapter 1: Fundamentals', description: '', progress: 0, resources: [], topics: [{ name: 'Topic 1', resources: [] }] }]
     });
     setIsModalOpen(true);
+  };
+
+  const handleImportFileChosen = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // so choosing the same file again re-runs the import
+    if (!file) return;
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      toast?.error?.(`That PDF is larger than ${MAX_UPLOAD_MB} MB.`);
+      return;
+    }
+    setImportProgress(0);
+    try {
+      setImportAnalysis(await analyzePdf(file, setImportProgress));
+    } catch (err) {
+      toast?.error?.(err.message);
+    } finally {
+      setImportProgress(null);
+    }
+  };
+
+  // Writes the reviewed result into the form only. Nothing is persisted until the admin presses Save.
+  const handleApplyImport = (mergedChapters) => {
+    setFormData(prev => ({ ...prev, chapters: mergedChapters.map(toFormChapter) }));
+    setImportAnalysis(null);
+    toast?.success?.('Import applied to the form. Click Save to keep it.');
   };
 
   const handleAddChapter = () => {
@@ -512,10 +551,11 @@ const SyllabusManagement = () => {
       description: ch.description?.trim() || '',
       progress: Number(ch.progress) || 0,
       resources: cleanResourcesForSave(ch.resources),
+      ...(ch.source ? { source: ch.source } : {}),
       topics: (ch.topics || [])
         .map(t => typeof t === 'string'
           ? { name: t.trim(), completed: false, resources: [] }
-          : { ...(t?._id ? { _id: t._id } : {}), name: (t?.name || '').trim(), completed: Boolean(t?.completed), resources: cleanResourcesForSave(t?.resources) })
+          : { ...(t?._id ? { _id: t._id } : {}), ...(t?.source ? { source: t.source } : {}), name: (t?.name || '').trim(), completed: Boolean(t?.completed), resources: cleanResourcesForSave(t?.resources) })
         .filter(t => t.name.length > 0)
     })).map(ch => ({
       ...ch,
@@ -836,6 +876,22 @@ const SyllabusManagement = () => {
               <div style={{ marginTop: '20px', borderTop: '1px solid var(--color-border-light)', paddingTop: '16px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                   <h4 style={{ fontSize: '14px', fontWeight: '700' }}>Chapters & Topics Builder</h4>
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept="application/pdf"
+                    style={{ display: 'none' }}
+                    onChange={handleImportFileChosen}
+                  />
+                  <button
+                    type="button"
+                    disabled={!editingId || importProgress !== null}
+                    title={editingId ? 'Fill the chapters from a whole-subject PDF' : 'Save this subject first, then import from a PDF'}
+                    onClick={() => importInputRef.current?.click()}
+                    style={{ fontSize: '12px', color: 'var(--color-primary)', fontWeight: '600', background: 'none', border: 'none', cursor: editingId ? 'pointer' : 'not-allowed', opacity: editingId ? 1 : 0.5, display: 'flex', alignItems: 'center', gap: '4px', marginLeft: 'auto', marginRight: '12px' }}
+                  >
+                    <Upload size={14} /> {importProgress !== null ? `Reading PDF… ${importProgress}%` : 'Import from PDF'}
+                  </button>
                   <button
                     type="button"
                     onClick={handleAddChapter}
@@ -844,6 +900,15 @@ const SyllabusManagement = () => {
                     <Plus size={14} /> Add Chapter
                   </button>
                 </div>
+
+                {importAnalysis && (
+                  <ImportFromPdfPanel
+                    syllabusId={editingId}
+                    analysis={importAnalysis}
+                    onApply={handleApplyImport}
+                    onCancel={() => setImportAnalysis(null)}
+                  />
+                )}
 
                 {formData.chapters.map((ch, chIdx) => (
                   <div key={chIdx} style={s.chapterBox}>
