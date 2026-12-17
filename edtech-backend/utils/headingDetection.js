@@ -62,15 +62,23 @@ export function parseTableOfContents(pages) {
  * no anchor, i.e. assume printed numbers are PDF positions.
  */
 export function calibrateOffset(entries, pages) {
+  const anchor = findFirstEntryPage(entries, pages);
+  return anchor == null ? 0 : anchor - entries[0].printedPage;
+}
+
+/*
+ * The PDF page where the first TOC entry's title stands as a line of its own,
+ * or null. Exists separately so callers can tell "offset 0 because printed
+ * numbers equal PDF pages" from "offset 0 because nothing could be anchored":
+ * the second must not be reported with confidence. A title split over two
+ * lines ("Chapter 1" / "Chemical Reactions") is not anchored.
+ */
+export function findFirstEntryPage(entries, pages) {
   const first = entries?.[0];
-  if (!first) return 0;
+  if (!first) return null;
   const wanted = normaliseTitle(first.title);
-  for (const p of pages) {
-    if (p.lines.some((l) => normaliseTitle(clean(l.text)) === wanted)) {
-      return p.page - first.printedPage;
-    }
-  }
-  return 0;
+  const hit = pages.find((p) => p.lines.some((l) => normaliseTitle(clean(l.text)) === wanted));
+  return hit ? hit.page : null;
 }
 
 const percentile = (sortedValues, q) =>
@@ -99,6 +107,10 @@ export function scanHeadings(pages) {
     for (const l of p.lines) {
       const text = clean(l.text);
       if (!text || text.length > MAX_HEADING_LENGTH) continue;
+      // A contents line ("Chapter 1 Metals ..... 5") is a pointer to a heading,
+      // not a heading; on a TOC too short to parse it would otherwise become
+      // a bogus chapter on the TOC page itself.
+      if (TOC_LINE.test(text)) continue;
       let level = 0;
       if (CHAPTER_OPENER.test(text)) level = 1;
       else if (NUMBERED_SUBSECTION.test(text)) level = 2;

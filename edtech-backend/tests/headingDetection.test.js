@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseTableOfContents,
   calibrateOffset,
+  findFirstEntryPage,
   scanHeadings,
   headingsToChapters,
 } from '../utils/headingDetection.js';
@@ -120,4 +121,19 @@ test('headingsToChapters drops a level-2 heading that precedes any level 1', () 
   ]);
   assert.equal(chapters.length, 1);
   assert.deepEqual(chapters[0].topics, []);
+});
+
+test('scanHeadings ignores contents lines, so a TOC too short to parse yields no chapters', () => {
+  const shortToc = page(2, line('Contents'), line('Chapter 1 Metals .......... 1'), line('Chapter 2 Acids .......... 9'));
+  assert.deepEqual(parseTableOfContents([shortToc]), []);
+  const pages = [shortToc, page(4, line('Chapter 1 Metals', 24, 0.1)), page(12, line('Chapter 2 Acids', 24, 0.1))];
+  const found = scanHeadings(pages);
+  assert.deepEqual(found.map((h) => h.page), [4, 12]);
+});
+
+test('findFirstEntryPage is null when the title is split over two lines', () => {
+  const entries = [{ title: 'Chapter 1 Chemical Reactions and Equations', printedPage: 1 }];
+  const split = page(13, line('Chapter 1', 24, 0.1), line('Chemical Reactions', 24, 0.15), line('and Equations', 24, 0.2));
+  assert.equal(findFirstEntryPage(entries, [split]), null);
+  assert.equal(calibrateOffset(entries, [split]), 0);
 });

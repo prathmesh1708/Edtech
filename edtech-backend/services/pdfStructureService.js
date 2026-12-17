@@ -25,6 +25,7 @@ import {
 } from '../utils/chapterStructure.js';
 import {
   calibrateOffset,
+  findFirstEntryPage,
   headingsToChapters,
   parseTableOfContents,
   scanHeadings,
@@ -138,7 +139,14 @@ function fromTextStructure(pages) {
   }));
   const warnings = [];
   const validToc = tocChapters.filter((c) => c.pageStart >= 1 && c.pageStart <= pages.length);
-  if (validToc.length >= 2) return { chapters: validToc, confidence: 'medium', warnings };
+  if (validToc.length >= 2) {
+    // Offset 0 from an unanchored TOC is a guess; do not present it as medium.
+    if (findFirstEntryPage(entries, pages) == null) {
+      warnings.push('Chapter page numbers come from the table of contents and may be off');
+      return { chapters: validToc, confidence: 'low', warnings };
+    }
+    return { chapters: validToc, confidence: 'medium', warnings };
+  }
 
   const scanned = headingsToChapters(scanHeadings(pages));
   if (scanned.length < 2) return { chapters: [], confidence: 'low', warnings };
@@ -204,13 +212,16 @@ async function parse(buffer, { fileHash, loadDocument }, held) {
     : { pageCount, detectedBy: 'none', confidence: 'low', warnings, chapters: [] };
   if (outlineChapters.length >= 2) return outlineResult;
 
-  let text;
+  let pages;
   try {
-    text = fromTextStructure(await extractPageText(pdf));
-  } catch {
+    pages = await extractPageText(pdf);
+  } catch (err) {
     // Unreadable page text must not sink an import that tier 1 can still answer.
+    // Only extraction is guarded: a bug in the heuristics should surface.
+    console.error('PDF text extraction failed:', err);
     return { ...outlineResult, warnings: [...warnings, 'The PDF text could not be read'] };
   }
+  const text = fromTextStructure(pages);
   const textChapters = fromOutline(text.chapters, pageCount, fileHash);
   if (textChapters.length >= 2) {
     return {

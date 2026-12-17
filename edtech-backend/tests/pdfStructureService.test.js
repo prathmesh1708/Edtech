@@ -90,11 +90,15 @@ test('a parse that outlasts PDF_IMPORT_TIMEOUT_MS rejects with reason timeout, n
 
 // Stub shaped like the pdfjs document: lets us drive destination shapes that
 // pdf-lib fixtures cannot easily produce. Returns a loader plus a destroy spy.
-function stubLoader({ numPages = 40, outline, destinations = {}, pageIndex = (ref) => ref.page }) {
+function stubLoader({ numPages = 40, outline, destinations = {}, pageIndex = (ref) => ref.page, getPage }) {
   const state = { destroyed: 0 };
   const pdf = {
     numPages,
     getOutline: async () => outline,
+    getPage: getPage ?? (async () => ({
+      getViewport: () => ({ height: 400 }),
+      getTextContent: async () => ({ items: [] }),
+    })),
     getDestination: async (name) => {
       const d = destinations[name];
       if (d instanceof Error) throw d;
@@ -200,4 +204,42 @@ test('a loader that throws synchronously rejects with PdfReadError', async () =>
     detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument }),
     (e) => e instanceof PdfReadError && e.reason === 'corrupt',
   );
+});
+
+test('unreadable page text falls back to the outline result with a warning', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { loadDocument } = stubLoader({
+    outline: [{ title: 'Only', dest: [{ page: 0 }], items: [] }],
+    getPage: async () => {
+      throw new Error('corrupt page stream');
+    },
+  });
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument });
+  assert.equal(result.detectedBy, 'outline');
+  assert.equal(result.chapters.length, 1);
+  assert.ok(result.warnings.includes('The PDF text could not be read'));
+});
+
+test('a table of contents that cannot be anchored is reported with low confidence', async () => {
+  const toc = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'].map(
+    (name, i) => `${name} .......... ${1 + i * 5}`,
+  );
+  const { loadDocument } = stubLoader({
+    numPages: 40,
+    outline: null,
+    getPage: async (n) => ({
+      getViewport: () => ({ height: 400 }),
+      getTextContent: async () => ({
+        items:
+          n === 2
+            ? toc.map((str, i) => ({ str, height: 10, transform: [10, 0, 0, 10, 20, 300 - i * 20] }))
+            : [],
+      }),
+    }),
+  });
+  const result = await detectStructure(Buffer.from('x'), { fileHash: 'h', loadDocument });
+  assert.equal(result.detectedBy, 'toc');
+  assert.equal(result.confidence, 'low');
+  assert.equal(result.chapters.length, 5);
+  assert.ok(result.warnings.some((w) => /may be off/.test(w)));
 });
