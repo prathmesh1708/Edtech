@@ -5,6 +5,7 @@ import { withOutline, plain, empty } from './fixtures/makePdfFixtures.js';
 
 afterEach(() => {
   delete process.env.PDF_IMPORT_MAX_PAGES;
+  delete process.env.PDF_IMPORT_TIMEOUT_MS;
 });
 
 test('reads chapters from the PDF outline', async () => {
@@ -62,5 +63,14 @@ test('a PDF over PDF_IMPORT_MAX_PAGES rejects with reason too-large', async () =
   await assert.rejects(
     detectStructure(await plain(), { fileHash: 'h1' }),
     (e) => e instanceof PdfReadError && e.reason === 'too-large',
+  );
+});
+
+test('a parse that outlasts PDF_IMPORT_TIMEOUT_MS rejects with reason timeout, not too-large', async () => {
+  process.env.PDF_IMPORT_TIMEOUT_MS = '20';
+  const loadDocument = () => ({ promise: new Promise(() => {}) });
+  await assert.rejects(
+    detectStructure(await plain(), { fileHash: 'h1', loadDocument }),
+    (e) => e instanceof PdfReadError && e.reason === 'timeout',
   );
 });

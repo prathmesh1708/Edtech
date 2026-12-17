@@ -22,7 +22,15 @@ import {
 } from '../utils/chapterStructure.js';
 
 export class PdfReadError extends Error {
-  /** @param {'password'|'corrupt'|'too-large'} reason */
+  /**
+   * @param {'password'|'corrupt'|'too-large'|'timeout'} reason
+   *   password  - the PDF is encrypted and needs a password we do not have
+   *   corrupt   - the bytes are not a readable PDF (not a PDF, or damaged)
+   *   too-large - the page count exceeds PDF_IMPORT_MAX_PAGES; split the file
+   *   timeout   - parsing outlasted PDF_IMPORT_TIMEOUT_MS; the file may be fine,
+   *               so retrying or a smaller file can help, but page count is not
+   *               the cause
+   */
   constructor(reason, message) {
     super(message);
     this.name = 'PdfReadError';
@@ -140,7 +148,7 @@ export async function detectStructure(
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(
-      () => reject(new PdfReadError('too-large', 'Reading the PDF took too long')),
+      () => reject(new PdfReadError('timeout', 'Reading the PDF took too long')),
       timeoutMs,
     );
   });
