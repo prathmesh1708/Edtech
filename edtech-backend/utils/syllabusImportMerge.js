@@ -60,15 +60,26 @@ const isImported = (row) => row?.source?.kind === IMPORT_KIND;
  * re-point all of them in a single pass.
  */
 function buildImportResource(title, incoming, file) {
+  // A folder-imported chapter whose sub-folder held no PDF of its own is a
+  // container for its topics, not a document. It gets no resource rather than a
+  // pointer to nothing.
+  if (!file?.url) return null;
+
   const { pageStart, pageEnd } = incoming;
+  // A page range means "a slice of a shared book"; its absence means "this whole
+  // file is the chapter", which is what a folder import produces. Labelling the
+  // latter "(pages 1–22)" would be a lie about where the chapter sits.
+  const sliced = Number.isInteger(pageStart) && Number.isInteger(pageEnd);
+  const pages = sliced ? pageEnd - pageStart + 1 : file.pageCount;
+
   return {
-    title: `${title} (pages ${pageStart}–${pageEnd})`,
+    title: sliced ? `${title} (pages ${pageStart}–${pageEnd})` : title,
     type: 'pdf',
     url: file.url,
     provider: '',
-    duration: `${pageEnd - pageStart + 1} pages`,
-    pageStart,
-    pageEnd,
+    duration: Number.isInteger(pages) ? `${pages} pages` : '',
+    pageStart: sliced ? pageStart : null,
+    pageEnd: sliced ? pageEnd : null,
     source: { kind: IMPORT_KIND, importKey: incoming.importKey },
   };
 }
@@ -83,11 +94,11 @@ function buildImportResource(title, incoming, file) {
 // the idempotency guarantee (7), and re-running the same import genuinely records nothing
 // new about where the row came from.
 function importSource({ importKey, file, detectedBy, previous, now }) {
-  const sameFile = previous?.fileHash === file.fileHash;
+  const sameFile = previous?.fileHash === file?.fileHash;
   return {
     kind: IMPORT_KIND,
     importKey,
-    fileHash: file.fileHash,
+    fileHash: file?.fileHash ?? '',
     detectedBy,
     // Optional chaining on `previous` too: with no previous row and no file hash,
     // `undefined === undefined` makes `sameFile` true, and a bare `previous.` would
@@ -104,6 +115,16 @@ function importSource({ importKey, file, detectedBy, previous, now }) {
  * re-import never grows a duplicate row.
  */
 function mergeTopics(existingTopics, incomingTopics, ctx) {
+  // A folder import gives each topic its own PDF; a single-PDF import gives none.
+  // Looking the incoming topic up by match key lets an existing row be refreshed
+  // against the file it now corresponds to.
+  const incomingByKey = new Map();
+  for (const topic of incomingTopics || []) {
+    const key = buildMatchKey(topic.name);
+    if (!incomingByKey.has(key)) incomingByKey.set(key, topic);
+  }
+  const ownFileOf = (topic) => topic?.file ?? null;
+
   const ordinals = new Map();
   const nextOrdinal = (key) => {
     const ordinal = ordinals.get(key) ?? 0;
@@ -124,11 +145,15 @@ function mergeTopics(existingTopics, incomingTopics, ctx) {
     // The spread is load-bearing: it carries the topic's `_id`, its `completed` flag and
     // any resources an admin attached to it. Rebuilding the row here would wipe student
     // progress. Only `source` is refreshed.
+    const key = buildMatchKey(topic.name);
+    const match = incomingByKey.get(key);
+    const ownFile = ownFileOf(match);
     merged.push({
       ...topic,
+      resources: mergeResources(topic.resources, buildImportResource(topic.name, match ?? {}, ownFile)),
       source: importSource({
-        importKey: buildImportKey(ctx.file.fileHash, topic.name, nextOrdinal(buildMatchKey(topic.name))),
-        file: ctx.file,
+        importKey: buildImportKey((ownFile ?? ctx.file)?.fileHash ?? '', topic.name, nextOrdinal(key)),
+        file: ownFile ?? ctx.file,
         detectedBy: ctx.detectedBy,
         previous: topic.source,
         now: ctx.now,
@@ -140,13 +165,15 @@ function mergeTopics(existingTopics, incomingTopics, ctx) {
     const key = buildMatchKey(topic.name);
     if (claimed.has(key)) continue;
     claimed.add(key);
+    const ownFile = ownFileOf(topic);
+    const resource = buildImportResource(topic.name, topic, ownFile);
     merged.push({
       name: topic.name,
       completed: false,
-      resources: [],
+      resources: resource ? [resource] : [],
       source: importSource({
-        importKey: buildImportKey(ctx.file.fileHash, topic.name, nextOrdinal(key)),
-        file: ctx.file,
+        importKey: buildImportKey((ownFile ?? ctx.file)?.fileHash ?? '', topic.name, nextOrdinal(key)),
+        file: ownFile ?? ctx.file,
         detectedBy: ctx.detectedBy,
         previous: null,
         now: ctx.now,
@@ -163,6 +190,10 @@ function mergeTopics(existingTopics, incomingTopics, ctx) {
  * accumulated; hand-added resources are never candidates for either.
  */
 function mergeResources(existingResources, refreshed) {
+  // Nothing to point at: keep every existing resource exactly as it is rather
+  // than dropping the import-owned one for a replacement that does not exist.
+  if (!refreshed) return [...(existingResources || [])];
+
   const merged = [];
   let replaced = false;
   for (const resource of existingResources || []) {
@@ -186,10 +217,10 @@ function updateChapter(existing, incoming, ctx) {
     ...existing,
     description: existing.description ? existing.description : incoming.description || '',
     topics: mergeTopics(existing.topics, incoming.topics, ctx),
-    resources: mergeResources(existing.resources, buildImportResource(title, incoming, ctx.file)),
+    resources: mergeResources(existing.resources, buildImportResource(title, incoming, incoming.file ?? ctx.file)),
     source: importSource({
       importKey: incoming.importKey,
-      file: ctx.file,
+      file: incoming.file ?? ctx.file,
       detectedBy: ctx.detectedBy,
       previous: existing.source,
       now: ctx.now,
@@ -204,10 +235,10 @@ function createChapter(incoming, ctx) {
     description: incoming.description || '',
     progress: 0,
     topics: mergeTopics([], incoming.topics, ctx),
-    resources: [buildImportResource(incoming.title, incoming, ctx.file)],
+    resources: [buildImportResource(incoming.title, incoming, incoming.file ?? ctx.file)].filter(Boolean),
     source: importSource({
       importKey: incoming.importKey,
-      file: ctx.file,
+      file: incoming.file ?? ctx.file,
       detectedBy: ctx.detectedBy,
       previous: null,
       now: ctx.now,
