@@ -203,7 +203,7 @@ const ImportFromPdfPanel = ({ syllabusId, analysis, onApply, onCancel }) => {
           {analysis.confidence === 'low' && ' — this may be wrong, so check every chapter before applying.'}
         </p>
       )}
-      {(analysis.warnings || []).map((w) => <p key={w} style={s.caution}>{w}</p>)}
+      {(analysis.warnings || []).map((w, i) => <p key={i} style={s.caution}>{w}</p>)}
       <p style={s.reassure}>
         Nothing is saved until you click Apply here and then Save on the subject. Cancel discards this import.
       </p>
@@ -287,7 +287,7 @@ const ImportFromPdfPanel = ({ syllabusId, analysis, onApply, onCancel }) => {
         <button type="button" style={s.btn} onClick={onCancel} disabled={applying}>Cancel</button>
         <button
           type="button" style={{ ...s.btnPrimary, opacity: loading || applying || blocking ? 0.6 : 1 }}
-          onClick={handleApply} disabled={loading || applying || blocking || !classification}
+          onClick={handleApply} disabled={loading || applying || blocking || !classification || (includedCount === 0 && removeMissing.size === 0)}
         >
           {applying ? 'Applying…' : `Apply (${plural(includedCount, 'chapter')})`}
         </button>

@@ -347,6 +347,10 @@ const SyllabusManagement = () => {
   const [importAnalysis, setImportAnalysis] = useState(null);
   const [importProgress, setImportProgress] = useState(null);
   const importInputRef = useRef(null);
+  // Bumped whenever the modal closes or switches subject, so an upload that resolves
+  // afterwards is discarded instead of landing on the wrong subject.
+  const importSessionRef = useRef(0);
+  useEffect(() => { importSessionRef.current += 1; }, [editingId, isModalOpen]);
 
   // An admin account has no class of its own, so the shared context starts with none
   // chosen. The dropdown would still paint its first option ("Class 1") while the list
@@ -422,11 +426,13 @@ const SyllabusManagement = () => {
       toast?.error?.(`That PDF is larger than ${MAX_UPLOAD_MB} MB.`);
       return;
     }
+    const session = importSessionRef.current;
     setImportProgress(0);
     try {
-      setImportAnalysis(await analyzePdf(file, setImportProgress));
+      const result = await analyzePdf(file, setImportProgress);
+      if (session === importSessionRef.current) setImportAnalysis(result);
     } catch (err) {
-      toast?.error?.(err.message);
+      if (session === importSessionRef.current) toast?.error?.(err.message);
     } finally {
       setImportProgress(null);
     }
@@ -903,6 +909,7 @@ const SyllabusManagement = () => {
 
                 {importAnalysis && (
                   <ImportFromPdfPanel
+                    key={importAnalysis.file?.fileHash}
                     syllabusId={editingId}
                     analysis={importAnalysis}
                     onApply={handleApplyImport}
