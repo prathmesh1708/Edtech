@@ -53,6 +53,23 @@ export const isSafeUrl = (url) => {
   return /^https?:\/\//i.test(u) || u.startsWith('/');
 };
 
+/**
+ * A page number is a positive whole number (1-based, inclusive) or null.
+ * Anything else — 0, negatives, fractions, strings — means "no page", so a
+ * bad value can never become a broken `#page=` link.
+ */
+const toPageNumber = (value) => (Number.isInteger(value) && value > 0 ? value : null);
+
+/**
+ * `source.kind` is '' for a resource an admin attached by hand and
+ * 'pdf-import' for one a PDF import created. Re-imports rely on it to know
+ * what they may overwrite, so it must survive every rebuild.
+ */
+const toSource = (raw) => ({
+  kind: raw?.source?.kind || '',
+  importKey: raw?.source?.importKey || ''
+});
+
 /** Shape a raw stored/entered resource into the canonical form. */
 export const normalizeResource = (raw, index = 0) => {
   const type = normalizeType(raw?.type);
@@ -63,7 +80,10 @@ export const normalizeResource = (raw, index = 0) => {
     type,
     url,
     provider: raw?.provider || (type === 'video' ? detectProvider(url) : ''),
-    duration: String(raw?.duration || '').trim()
+    duration: String(raw?.duration || '').trim(),
+    pageStart: toPageNumber(raw?.pageStart),
+    pageEnd: toPageNumber(raw?.pageEnd),
+    source: toSource(raw)
   };
 };
 
@@ -72,7 +92,9 @@ export const normalizeResources = (list) =>
 
 /**
  * Admin-side clean-up before saving. Drops rows with no url, since an
- * attachment without a link is only noise for the student.
+ * attachment without a link is only noise for the student. Page range and
+ * `source` are carried through explicitly: this rebuilds each row field by
+ * field, so anything not listed here would be silently erased on save.
  */
 export const cleanResourcesForSave = (list) =>
   (Array.isArray(list) ? list : [])
@@ -84,7 +106,10 @@ export const cleanResourcesForSave = (list) =>
         type,
         url,
         provider: type === 'video' ? detectProvider(url) : '',
-        duration: String(r?.duration || '').trim()
+        duration: String(r?.duration || '').trim(),
+        pageStart: toPageNumber(r?.pageStart),
+        pageEnd: toPageNumber(r?.pageEnd),
+        source: toSource(r)
       };
     })
     .filter((r) => r.url.length > 0);

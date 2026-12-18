@@ -12,12 +12,38 @@ const resourceSchema = new mongoose.Schema({
   provider: { type: String, default: '' },
   // Free-form display hints: '12:30' for a video, '8 pages' for a PDF.
   duration: { type: String, default: '' },
+  // 1-based, inclusive page range inside the PDF at `url`. Lets many chapters point at
+  // one shared whole-subject file instead of needing a PDF per chapter. null means the
+  // resource is the whole file (every pre-existing resource).
+  pageStart: { type: Number, default: null },
+  pageEnd: { type: Number, default: null },
+  // Marks a resource a PDF import created, and which detected chapter it belongs to, so a
+  // re-import can refresh its page range. kind '' means an admin attached it by hand.
+  source: {
+    kind: { type: String, default: '' },
+    importKey: { type: String, default: '' },
+  },
 });
+
+// Provenance shared by chapters and topics. kind '' means an admin typed the row by hand,
+// and a PDF re-import must never modify or remove it; only rows with a non-empty kind
+// are the import's to update. A plain object (not a schema) so there is no extra _id.
+const importSource = {
+  kind: { type: String, default: '' },
+  // Stable identity of the detected entry across re-imports (titles can repeat or be edited).
+  importKey: { type: String, default: '' },
+  // Hash of the PDF the row was detected from, to tell a re-import of the same file from a new one.
+  fileHash: { type: String, default: '' },
+  // Which detection tier found it: 'outline' | 'toc' | 'ai'.
+  detectedBy: { type: String, default: '' },
+  importedAt: { type: Date, default: null },
+};
 
 const topicSchema = new mongoose.Schema({
   name: { type: String, required: true },
   completed: { type: Boolean, default: false },
   resources: [resourceSchema],
+  source: importSource,
 });
 
 const chapterSchema = new mongoose.Schema({
@@ -26,6 +52,7 @@ const chapterSchema = new mongoose.Schema({
   progress: { type: Number, default: 0 },
   topics: [topicSchema],
   resources: [resourceSchema],
+  source: importSource,
 });
 
 const syllabusSchema = new mongoose.Schema(
