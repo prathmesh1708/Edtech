@@ -157,3 +157,14 @@ test('cleanFilenameTitle turns a filename into a display title', () => {
   assert.equal(cleanFilenameTitle('03.pdf'), '03');
   assert.equal(cleanFilenameTitle(''), '');
 });
+
+test('cleanFilenameTitle keeps section numbering out of the title', () => {
+  // Topic PDFs are short extracts, the files least likely to carry an internal
+  // title, so this fallback is exactly what a reader sees for them.
+  assert.equal(cleanFilenameTitle('3.1-properties.pdf'), 'Properties');
+  assert.equal(cleanFilenameTitle('3.1 Properties of Metals.pdf'), 'Properties Of Metals');
+  assert.equal(cleanFilenameTitle('01.02-intro.pdf'), 'Intro');
+  // unchanged behaviour
+  assert.equal(cleanFilenameTitle('03.pdf'), '03');
+  assert.equal(cleanFilenameTitle('10 metals.pdf'), 'Metals');
+});

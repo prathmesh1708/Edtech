@@ -107,7 +107,7 @@ export function cleanFilenameTitle(filename) {
       .replace(/[-_]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-  const stripped = words(base.replace(/^\s*\d+[\s._-]+/, ''));
+  const stripped = words(base.replace(/^\s*\d+(?:[.\-_]\d+)*[\s._-]+/, ''));
   const title = stripped || words(base);
   return title.replace(/(^|\s)(\p{L})/gu, (_, gap, ch) => gap + ch.toUpperCase());
 }

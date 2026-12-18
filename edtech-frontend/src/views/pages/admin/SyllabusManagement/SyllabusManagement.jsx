@@ -334,6 +334,7 @@ const SyllabusManagement = () => {
   const [importStatus, setImportStatus] = useState('');
   const [importChoiceOpen, setImportChoiceOpen] = useState(false);
   const importFolderRef = useRef(null);
+  const importAbortRef = useRef(null);
   // Not every browser can pick a directory; offering a dead button is worse than
   // offering only the one that works.
   const canPickFolder = typeof document !== 'undefined'
@@ -416,16 +417,22 @@ const SyllabusManagement = () => {
     setImportChoiceOpen(false);
     if (!files.length) return;
 
-    const oversized = files.find((f) => f.size > MAX_UPLOAD_MB * 1024 * 1024);
-    if (oversized) {
-      toast?.error?.(`${oversized.name} is larger than ${MAX_UPLOAD_MB} MB.`);
-      return;
+    // One oversized file is skipped like any other unreadable one: it must not
+    // cost the admin the rest of the folder.
+    const tooBig = files.filter((f) => f.size > MAX_UPLOAD_MB * 1024 * 1024);
+    const usable = files.filter((f) => !tooBig.includes(f));
+    if (tooBig.length) {
+      toast?.error?.(`Skipped ${tooBig.length} file(s) over ${MAX_UPLOAD_MB} MB: ${tooBig.map((f) => f.name).join(', ')}`);
     }
+    if (!usable.length) return;
 
     const session = importSessionRef.current;
+    const controller = new AbortController();
+    importAbortRef.current = controller;
     setImportProgress(0);
     try {
-      const result = await analyzeFolder(files, {
+      const result = await analyzeFolder(usable, {
+        signal: controller.signal,
         onFileStart: ({ name, done, total }) => {
           if (session !== importSessionRef.current) return;
           setImportStatus(`Reading ${done + 1} of ${total} — ${name}`);
@@ -436,9 +443,15 @@ const SyllabusManagement = () => {
     } catch (err) {
       if (session === importSessionRef.current) toast?.error?.(err.message);
     } finally {
+      importAbortRef.current = null;
       setImportProgress(null);
       setImportStatus('');
     }
+  };
+
+  const handleCancelImport = () => {
+    importAbortRef.current?.abort();
+    importAbortRef.current = null;
   };
 
   const handleImportFileChosen = async (e) => {
@@ -917,6 +930,15 @@ const SyllabusManagement = () => {
                     >
                       <Upload size={14} /> {importProgress !== null ? (importStatus || `Reading… ${importProgress}%`) : 'Import chapters'}
                     </button>
+                    {importProgress !== null && (
+                      <button
+                        type="button"
+                        onClick={handleCancelImport}
+                        style={{ fontSize: '12px', color: 'var(--color-danger, #EF4444)', fontWeight: '600', background: 'none', border: 'none', cursor: 'pointer', marginLeft: '8px' }}
+                      >
+                        Cancel
+                      </button>
+                    )}
                     {importChoiceOpen && importProgress === null && (
                       <div style={{ position: 'absolute', top: '100%', right: 0, zIndex: 20, marginTop: '6px', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-lg)', padding: '6px', minWidth: '240px' }}>
                         <button
@@ -949,7 +971,7 @@ const SyllabusManagement = () => {
 
                 {importAnalysis && (
                   <ImportFromPdfPanel
-                    key={importAnalysis.file?.fileHash}
+                    key={importAnalysis.file?.fileHash || importAnalysis.folderName || 'import'}
                     syllabusId={editingId}
                     chapters={formData.chapters}
                     analysis={importAnalysis}

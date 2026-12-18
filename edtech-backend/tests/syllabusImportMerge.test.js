@@ -638,3 +638,22 @@ test('applyImport: a chapter with no file anywhere gets no resource and does not
   assert.equal(chapter.topics[0].resources.length, 1);
   assert.equal(chapter.source.fileHash, '');
 });
+
+test('applyImport: a container chapter is idempotent across re-imports', () => {
+  // A sub-folder holding no PDF of its own stores fileHash '' while the incoming
+  // file is undefined. Comparing those two un-normalised re-stamped importedAt on
+  // every apply, which is the drift guarantee 7 forbids.
+  const analysis = {
+    ...FOLDER,
+    chapters: [{
+      title: '03-metals',
+      importKey: 'k-container',
+      pageStart: null,
+      pageEnd: null,
+      topics: [{ name: 'Properties', file: ownFile('props', 4) }],
+    }],
+  };
+  const first = applyImport([], analysis, {}, );
+  const second = applyImport(first, analysis, { now: new Date('2027-06-06') });
+  assert.deepEqual(second, first, 'a repeat import of the same folder must not drift');
+});

@@ -94,7 +94,10 @@ function buildImportResource(title, incoming, file) {
 // the idempotency guarantee (7), and re-running the same import genuinely records nothing
 // new about where the row came from.
 function importSource({ importKey, file, detectedBy, previous, now }) {
-  const sameFile = previous?.fileHash === file?.fileHash;
+  // Normalise BOTH sides. A container chapter stores '' while its incoming file is
+  // undefined, and comparing those un-normalised re-stamped importedAt on every
+  // single apply — the drift guarantee 7 forbids.
+  const sameFile = (previous?.fileHash ?? '') === (file?.fileHash ?? '');
   return {
     kind: IMPORT_KIND,
     importKey,

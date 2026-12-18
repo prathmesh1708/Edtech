@@ -146,20 +146,29 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
             onChange={(e) => setEdit(key, { title: e.target.value })}
           />
         )}
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontSize: '12px' }}>
-          Pages
-          <input
-            style={{ ...s.input, ...s.pageInput }} aria-label="First page" inputMode="numeric"
-            value={value(ch, 'pageStart')}
-            onChange={(e) => setEdit(key, { pageStart: e.target.value === '' ? '' : Number(e.target.value) })}
-          />
-          to
-          <input
-            style={{ ...s.input, ...s.pageInput }} aria-label="Last page" inputMode="numeric"
-            value={value(ch, 'pageEnd')}
-            onChange={(e) => setEdit(key, { pageEnd: e.target.value === '' ? '' : Number(e.target.value) })}
-          />
-        </div>
+        {/* A folder-imported chapter IS its whole file: it has no page range by
+            design. Rendering the inputs anyway fed React a null value and let a
+            half-typed range block Apply on a chapter that never needed one. */}
+        {value(ch, 'pageStart') != null || value(ch, 'pageEnd') != null ? (
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontSize: '12px' }}>
+            Pages
+            <input
+              style={{ ...s.input, ...s.pageInput }} aria-label="First page" inputMode="numeric"
+              value={value(ch, 'pageStart') ?? ''}
+              onChange={(e) => setEdit(key, { pageStart: e.target.value === '' ? '' : Number(e.target.value) })}
+            />
+            to
+            <input
+              style={{ ...s.input, ...s.pageInput }} aria-label="Last page" inputMode="numeric"
+              value={value(ch, 'pageEnd') ?? ''}
+              onChange={(e) => setEdit(key, { pageEnd: e.target.value === '' ? '' : Number(e.target.value) })}
+            />
+          </div>
+        ) : (
+          <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
+            This chapter is a whole file, so it has no page range.
+          </div>
+        )}
         <textarea
           style={{ ...s.input, minHeight: '70px', resize: 'vertical' }}
           aria-label="Topics, one per line"
