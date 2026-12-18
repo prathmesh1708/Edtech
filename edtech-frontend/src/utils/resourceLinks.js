@@ -14,8 +14,10 @@ import { isSafeUrl } from './resourceUtils.js';
 export function resourceOpenUrl(resource) {
   const url = resource?.url;
   if (!isSafeUrl(url)) return '';
-  if (resource.pageStart == null || resource.pageStart === '') return url;
+  // An invalid page falls back to the plain URL: the file still opens, at page 1.
+  const page = Number(resource.pageStart);
+  if (!Number.isInteger(page) || page < 1) return url;
   // Drop any existing fragment so re-imports can never stack `#page=` values.
   const base = url.split('#')[0];
-  return `${base}#page=${resource.pageStart}`;
+  return `${base}#page=${page}`;
 }
