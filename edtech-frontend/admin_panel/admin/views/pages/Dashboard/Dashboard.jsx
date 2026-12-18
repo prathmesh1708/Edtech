@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, BookOpen, Clock, Activity, Loader2 } from 'lucide-react';
+import { Users, BookOpen, Clock, Activity, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
@@ -41,6 +41,7 @@ const StatCard = ({ title, value, icon: Icon, trend, loading, onClick }) => (
 const Dashboard = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [dashboardData, setDashboardData] = useState({
     kpis: null,
     userGrowthData: [],
@@ -54,6 +55,7 @@ const Dashboard = () => {
   const fetchDashboardOverview = async () => {
     try {
       setLoading(true);
+      setError(null);
       const res = await analyticsService.getAnalyticsData({ timeRange: '30d' });
       if (res.data && res.data.success) {
         setDashboardData({
@@ -61,12 +63,20 @@ const Dashboard = () => {
           userGrowthData: res.data.userGrowthData || [],
           subjectData: res.data.subjectData || []
         });
+      } else {
+        // A 200 that isn't success leaves every card on '—' with nothing to explain it.
+        setError('The analytics service returned no data for this period.');
       }
-    } catch (error) {
-      console.error(
-        'Could not fetch dashboard overview stats:',
-        error.response?.status,
-        error.response?.data?.message || error.message
+    } catch (err) {
+      // An aborted request has no response, so error.response is undefined and only
+      // err.message ('timeout of Nms exceeded') says what happened. Report it either way.
+      const status = err.response?.status;
+      const detail = err.response?.data?.message || err.message;
+      console.error('Could not fetch dashboard overview stats:', status ?? '(no response)', detail);
+      setError(
+        err.code === 'ECONNABORTED'
+          ? 'Timed out loading dashboard stats. The analytics service is taking longer than usual.'
+          : `Could not load dashboard stats${status ? ` (${status})` : ''}. ${detail}`
       );
     } finally {
       setLoading(false);
@@ -96,6 +106,21 @@ const Dashboard = () => {
           </div>
         )}
       </header>
+
+      {!loading && error && (
+        <div className={styles.errorBanner} role="alert">
+          <AlertCircle size={18} className={styles.errorIcon} />
+          <span className={styles.errorText}>{error}</span>
+          <button
+            type="button"
+            className={styles.retryButton}
+            onClick={fetchDashboardOverview}
+          >
+            <RefreshCw size={14} />
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className={styles.statsGrid}>
         <StatCard 

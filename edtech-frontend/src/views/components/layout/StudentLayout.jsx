@@ -5,14 +5,16 @@ import { Home, LogOut, BookOpen, Settings, Bell, FileText, X, Trash2 } from 'luc
 import Logo from '../common/Logo/Logo';
 import { ROUTES } from '../../../config/routes';
 import { useAuth } from '../../../models/context/AuthContext';
+import { PORTALS, readToken } from '../../../models/auth/sessionStore';
 import Avatar from '../common/Avatar/Avatar';
 import Button from '../common/Button/Button';
 import { API_BASE_URL } from '../../../config/constants';
 import styles from './StudentLayout.module.css';
 
-// Notification routes need the signed-in user's token.
+// Notification routes need the signed-in student's token — this portal's own,
+// never an admin signed in alongside them. See sessionStore.js.
 const authHeaders = () => {
-  const token = localStorage.getItem('sw_token');
+  const token = readToken(PORTALS.STUDENT);
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 

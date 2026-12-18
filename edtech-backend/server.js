@@ -21,8 +21,9 @@ import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 // Load environment variables
 dotenv.config();
 
-// Connect to MongoDB
-connectDB();
+// Connect to MongoDB. Awaited before the server listens (see app.listen below), so a
+// request arriving at boot is never queued in mongoose's operation buffer waiting for it.
+const dbReady = connectDB();
 
 const app = express();
 
@@ -102,6 +103,8 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5001;
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+dbReady.finally(() => {
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
 });

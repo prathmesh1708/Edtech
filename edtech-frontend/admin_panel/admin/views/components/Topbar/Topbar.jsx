@@ -3,11 +3,12 @@ import { Search, Bell, User, X, Sun, Moon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import { useAuth } from '../../../../../src/models/context/AuthContext';
+import { PORTALS, readToken } from '../../../../../src/models/auth/sessionStore';
 import { useTheme } from '../../../../../src/models/context/ThemeContext';
 import { API_BASE_URL } from '../../../../../src/config/constants';
 
 // Admin-only notification routes require the logged-in admin's token
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('sw_token')}` });
+const authHeaders = () => ({ Authorization: `Bearer ${readToken(PORTALS.ADMIN)}` });
 import styles from './Topbar.module.css';
 
 const Topbar = () => {

@@ -5,14 +5,16 @@ import Logo from '../../../../../src/views/components/common/Logo/Logo';
 import { ROUTES } from '../../../../../src/config/routes';
 import { useAuth } from '../../../../../src/models/context/AuthContext';
 import { studentPortalRedirect } from '../../../../../src/models/auth/portalAccess';
+import { PORTALS, readToken } from '../../../../../src/models/auth/sessionStore';
 import Avatar from '../../../../../src/views/components/common/Avatar/Avatar';
 import Button from '../../../../../src/views/components/common/Button/Button';
 import { API_BASE_URL } from '../../../../../src/config/constants';
 import styles from '../../../../../src/views/components/layout/StudentLayout.module.css';
 
-// Notification routes need the signed-in user's token.
+// Notification routes need the signed-in student's token — this portal's own,
+// never an admin signed in alongside them. See sessionStore.js.
 const authHeaders = () => {
-  const token = localStorage.getItem('sw_token');
+  const token = readToken(PORTALS.STUDENT);
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 

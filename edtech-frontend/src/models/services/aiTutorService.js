@@ -1,5 +1,6 @@
 import api from './api';
 import { API_BASE_URL } from '../../config/constants';
+import { portalForPath, clearSession, readToken } from '../auth/sessionStore';
 
 export class AIChatError extends Error {
   constructor(code, message, status = null) {
@@ -10,10 +11,13 @@ export class AIChatError extends Error {
   }
 }
 
+// The portal making the call, so a signed-in admin in another tab is neither
+// used to sign these requests nor signed out by them. See sessionStore.js.
+const currentPortal = () => portalForPath(window.location.pathname);
+
 // Same behaviour as the axios interceptor in api.js, which a fetch() call bypasses.
 const handleUnauthorized = () => {
-  localStorage.removeItem('sw_token');
-  localStorage.removeItem('sw_user');
+  clearSession(currentPortal());
   window.location.href = '/login';
 };
 
@@ -62,7 +66,7 @@ export const aiTutorService = {
    * @param {{ signal?: AbortSignal, onEvent: (event: string, data: object) => void }} options
    */
   streamChat: async (payload, { signal, onEvent }) => {
-    const token = localStorage.getItem('sw_token');
+    const token = readToken(currentPortal());
     const res = await fetch(`${API_BASE_URL}/ai/chat`, {
       method: 'POST',
       headers: {

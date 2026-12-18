@@ -13,9 +13,10 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import { API_BASE_URL } from '../../../../../src/config/constants';
+import { PORTALS, readToken } from '../../../../../src/models/auth/sessionStore';
 
 // Admin-only notification routes require the logged-in admin's token
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('sw_token')}` });
+const authHeaders = () => ({ Authorization: `Bearer ${readToken(PORTALS.ADMIN)}` });
 import styles from './NotificationManagement.module.css';
 
 const NotificationManagement = () => {

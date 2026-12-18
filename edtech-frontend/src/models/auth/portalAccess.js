@@ -1,11 +1,11 @@
 /* =============================================
    Study Wisely — Portal access rules
 
-   Admin and student sessions share one set of localStorage keys
-   ('sw_token' / 'sw_user'), so "is someone signed in?" cannot decide which
-   portal to render: a signed-in admin opening /student/dashboard/... would
-   otherwise be shown the student portal under the admin's own name, and the
-   student APIs would then be called with an admin account that has no
+   Admin and student sessions are stored in separate slots (sessionStore.js),
+   but one browser can hold both at once, so "is someone signed in?" still
+   cannot decide which portal to render: an admin opening /student/dashboard/...
+   would otherwise be shown the student portal under the admin's own name, and
+   the student APIs would then be called with an admin account that has no
    classId or board. Both layouts route through the helpers below instead.
    ============================================= */
 
