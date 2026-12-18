@@ -7,7 +7,8 @@ import { useToast } from '../../../../views/components/common/Toast/Toast';
 import Card from '../../../components/common/Card/Card';
 import Button from '../../../components/common/Button/Button';
 import Badge from '../../../components/common/Badge/Badge';
-import { normalizeResources, cleanResourcesForSave, detectProvider, toEmbedUrl } from '../../../../utils/resourceUtils';
+import { detectProvider, toEmbedUrl } from '../../../../utils/resourceUtils';
+import { toFormChapter, cleanChaptersForSave } from '../../../../utils/syllabusChapterForm';
 import { uploadResourceFile, UPLOAD_ACCEPT, MAX_UPLOAD_MB } from '../../../../models/services/uploadService';
 import { analyzePdf } from '../../../../models/services/syllabusImportService';
 import ImportFromPdfPanel from './ImportFromPdfPanel';
@@ -303,22 +304,6 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
   );
 };
 
-// Stored chapter -> form chapter. `source` is carried so a PDF-imported chapter or topic is
-// still recognised as import-owned (and hand-made ones as untouchable) after the next Save.
-const toFormChapter = (ch) => ({
-  ...(ch._id ? { _id: ch._id } : {}),
-  title: ch.title || '',
-  description: ch.description || '',
-  progress: ch.progress || 0,
-  ...(ch.source ? { source: ch.source } : {}),
-  resources: normalizeResources(ch.resources),
-  topics: ch.topics && ch.topics.length > 0
-    ? ch.topics.map(t => (typeof t === 'string'
-        ? { name: t, resources: [] }
-        : { ...(t._id ? { _id: t._id } : {}), name: t.name, completed: Boolean(t.completed), ...(t.source ? { source: t.source } : {}), resources: normalizeResources(t.resources) }))
-    : [{ name: 'Topic 1', resources: [] }]
-});
-
 const SyllabusManagement = () => {
   const { selectedBoard, setSelectedBoard, selectedClass, setSelectedClass, refreshSubjects } = useSyllabusState();
   const [syllabusList, setSyllabusList] = useState([]);
@@ -551,22 +536,7 @@ const SyllabusManagement = () => {
       return;
     }
 
-    const cleanedChapters = (formData.chapters || []).map((ch, i) => ({
-      ...(ch._id ? { _id: ch._id } : {}),
-      title: ch.title?.trim() || `Chapter ${i + 1}: Overview`,
-      description: ch.description?.trim() || '',
-      progress: Number(ch.progress) || 0,
-      resources: cleanResourcesForSave(ch.resources),
-      ...(ch.source ? { source: ch.source } : {}),
-      topics: (ch.topics || [])
-        .map(t => typeof t === 'string'
-          ? { name: t.trim(), completed: false, resources: [] }
-          : { ...(t?._id ? { _id: t._id } : {}), ...(t?.source ? { source: t.source } : {}), name: (t?.name || '').trim(), completed: Boolean(t?.completed), resources: cleanResourcesForSave(t?.resources) })
-        .filter(t => t.name.length > 0)
-    })).map(ch => ({
-      ...ch,
-      topics: ch.topics.length > 0 ? ch.topics : [{ name: 'Topic 1', completed: false, resources: [] }]
-    }));
+    const cleanedChapters = cleanChaptersForSave(formData.chapters);
 
     const payload = {
       ...formData,
