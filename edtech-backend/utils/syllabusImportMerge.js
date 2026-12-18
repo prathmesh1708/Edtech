@@ -32,10 +32,16 @@ import { buildImportKey, buildMatchKey } from './chapterStructure.js';
  *     appending would leave two same-titled chapters in the student's view. A
  *     silent drop would read as a broken import, so `classifyImport` reports
  *     every one of them in `skippedHandMade` for the review panel to explain.
+ *  9. Renaming an imported chapter costs nothing. "The existing title wins on
+ *     update" (see `updateChapter`) means the stored title drifts away from the
+ *     PDF's, so title matching alone would report the admin's chapter as gone
+ *     and append a duplicate next to it on the very next re-import.
  *
- * Matching is on `buildMatchKey` (the normalised title, deliberately
- * file-independent) so a new edition lines up with last year's chapters instead
- * of duplicating them.
+ * Matching therefore pairs on the stored `source.importKey` first — re-importing
+ * the same file produces a byte-identical key, which survives a rename (9) — and
+ * only then falls back to `buildMatchKey` (the normalised title, deliberately
+ * file-independent) so a new edition, whose hashes all differ, lines up with last
+ * year's chapters instead of duplicating them.
  */
 
 const IMPORT_KIND = 'pdf-import';
@@ -234,6 +240,11 @@ export function classifyImport(existingChapters, analysis) {
   // Key -> the hand-made chapter owning it, so a collision can be reported with the
   // admin's own chapter, not just its key.
   const claimedByHand = new Map();
+  // Queues per stored `source.importKey`. Re-importing the same file yields the very
+  // same key, so this pairs a chapter the admin renamed in the builder — whose title
+  // no longer matches the PDF's — instead of reporting it gone and appending a
+  // duplicate beside it. Queued, not a plain Map, for the same reason as `available`.
+  const availableByImportKey = new Map();
 
   for (const chapter of existingChapters || []) {
     const key = buildMatchKey(chapter.title);
@@ -247,19 +258,38 @@ export function classifyImport(existingChapters, analysis) {
     }
     if (!available.has(key)) available.set(key, []);
     available.get(key).push(chapter);
+    const importKey = chapter.source?.importKey;
+    if (importKey) {
+      if (!availableByImportKey.has(importKey)) availableByImportKey.set(importKey, []);
+      availableByImportKey.get(importKey).push(chapter);
+    }
   }
 
   const updates = [];
   const newChapters = [];
   const skippedHandMade = [];
+  // A chapter sits in both maps, so whichever queue pairs it second must skip it.
+  const paired = new Set();
+  const take = (queue) => {
+    while (queue?.length) {
+      const chapter = queue.shift();
+      if (!paired.has(chapter)) {
+        paired.add(chapter);
+        return chapter;
+      }
+    }
+    return null;
+  };
   // Page order once, here, so pairing duplicate titles against the queues and appending
   // new chapters cannot disagree about which detected copy comes first.
   const detected = [...(analysis?.chapters || [])].sort((a, b) => a.pageStart - b.pageStart);
   for (const incoming of detected) {
     const key = buildMatchKey(incoming.title);
-    const queue = available.get(key);
-    if (queue?.length) {
-      const existing = queue.shift();
+    // importKey first (same file, exact identity, survives a rename), title second
+    // (a different file — a new edition — where the title is all there is to match on).
+    const existing = (incoming.importKey && take(availableByImportKey.get(incoming.importKey)))
+      || take(available.get(key));
+    if (existing) {
       updates.push({
         existing,
         incoming,

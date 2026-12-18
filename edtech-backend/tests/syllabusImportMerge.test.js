@@ -417,3 +417,47 @@ test('applyImport does not overwrite a non-empty existing description', () => {
   const blank = applyImport(existing(), withDescriptions, opts());
   assert.equal(byTitle(blank, 'Metals and Non-metals').description, 'Auto-generated blurb.');
 });
+
+// --- re-import of the same file after the admin renamed a chapter ----------
+//
+// The "existing title wins" rule means a tidied title no longer matches the PDF's,
+// so title matching alone would list the admin's chapter as gone AND append a
+// duplicate. The stored `source.importKey` is identical for the same file, so it
+// is the stronger identity and is consulted first.
+
+const renamedFromSameFile = () => [{
+  _id: 'ch-renamed',
+  title: 'Metals & Non-metals (rewritten for Class 10)',
+  description: 'Teacher rewrite.',
+  progress: 70,
+  topics: [],
+  resources: [],
+  source: {
+    kind: 'pdf-import',
+    importKey: buildImportKey(FILE_HASH, 'Chapter 4: Metals & Non-metals'),
+    fileHash: FILE_HASH,
+    detectedBy: 'outline',
+    importedAt: new Date('2025-01-01T00:00:00.000Z'),
+  },
+}];
+
+const onlyMetals = () => ({ ...analysis(), chapters: [analysis().chapters[0]] });
+
+test('classifyImport pairs a renamed chapter on its importKey, not its title', () => {
+  const { updates, missing, newChapters } = classifyImport(renamedFromSameFile(), onlyMetals());
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].existing._id, 'ch-renamed');
+  assert.equal(missing.length, 0);
+  assert.equal(newChapters.length, 0);
+});
+
+test('applyImport does not duplicate a renamed chapter on re-import of the same file', () => {
+  const merged = applyImport(renamedFromSameFile(), onlyMetals(), opts());
+  assert.equal(merged.length, 1, 'no duplicate appended');
+  assert.equal(merged[0]._id, 'ch-renamed');
+  // The admin's title and description survive; only the page pointer is refreshed.
+  assert.equal(merged[0].title, 'Metals & Non-metals (rewritten for Class 10)');
+  assert.equal(merged[0].description, 'Teacher rewrite.');
+  assert.equal(importedPdf(merged[0]).pageStart, 41);
+  assert.equal(importedPdf(merged[0]).pageEnd, 62);
+});
