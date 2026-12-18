@@ -110,3 +110,126 @@ describe('previewMerge', () => {
     await assert.rejects(createSyllabusImportService(http).previewMerge('nope', {}), /Syllabus not found\./);
   });
 });
+
+/* ── Folder import: one PDF per chapter ───────────────────────────────────── */
+
+const pdf = (relativePath) => {
+  const file = new File([new Uint8Array([37, 80, 68, 70])], relativePath.split('/').pop(), {
+    type: 'application/pdf'
+  });
+  Object.defineProperty(file, 'webkitRelativePath', { value: relativePath });
+  return file;
+};
+
+const fileReply = (title, n) => ({
+  data: {
+    title,
+    titleSource: 'outline',
+    relativePath: `sci/${n}`,
+    importKey: `key-${n}`,
+    file: { url: `http://x/${n}`, filename: n, fileHash: `hash-${n}`, pageCount: 10 }
+  }
+});
+
+describe('analyzeFile', () => {
+  it('posts multipart with relativePath and ordinal', async () => {
+    const http = fakeHttp(() => fileReply('Metals', '01.pdf'));
+    const svc = createSyllabusImportService(http);
+
+    await svc.analyzeFile(pdf('sci/01.pdf'), { relativePath: 'sci/01.pdf', ordinal: 2 });
+
+    const [url, body] = http.calls[0];
+    assert.equal(url, '/syllabus-import/analyze-file');
+    assert.ok(body instanceof FormData);
+    assert.equal(body.get('relativePath'), 'sci/01.pdf');
+    assert.equal(body.get('ordinal'), '2');
+  });
+
+  it("surfaces the server's message on a 400", async () => {
+    const http = fakeHttp(() => {
+      throw { response: { data: { message: 'This PDF is password-protected. Remove the password and upload it again.' } } };
+    });
+    const svc = createSyllabusImportService(http);
+    await assert.rejects(
+      () => svc.analyzeFile(pdf('sci/01.pdf'), { relativePath: 'sci/01.pdf', ordinal: 0 }),
+      /password-protected/
+    );
+  });
+});
+
+describe('analyzeFolder', () => {
+  it('uploads serially and assembles a folder analysis', async () => {
+    let inFlight = 0;
+    let overlapped = false;
+    const http = fakeHttp(async (_u, body) => {
+      inFlight += 1;
+      if (inFlight > 1) overlapped = true;
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight -= 1;
+      const name = body.get('relativePath');
+      return fileReply(`T ${name}`, name);
+    });
+    const svc = createSyllabusImportService(http);
+
+    const analysis = await svc.analyzeFolder([pdf('sci/02-b.pdf'), pdf('sci/01-a.pdf')]);
+
+    assert.equal(overlapped, false, 'uploads must not overlap');
+    assert.equal(analysis.detectedBy, 'folder');
+    assert.equal(analysis.confidence, 'high');
+    assert.equal(analysis.folderName, 'sci');
+    assert.equal(analysis.chapters.length, 2);
+    assert.deepEqual(analysis.chapters.map((c) => c.title), ['T sci/01-a.pdf', 'T sci/02-b.pdf']);
+    assert.equal(analysis.chapters[0].pageStart, null);
+    assert.equal(analysis.chapters[0].file.url, 'http://x/sci/01-a.pdf');
+    assert.equal(analysis.pageCount, 20);
+  });
+
+  it('uploads sub-folder PDFs as topics carrying their own file', async () => {
+    const http = fakeHttp(async (_u, body) => {
+      const name = body.get('relativePath');
+      return fileReply(`T ${name}`, name);
+    });
+    const svc = createSyllabusImportService(http);
+
+    const analysis = await svc.analyzeFolder([
+      pdf('sci/03-metals/3.1-properties.pdf'),
+      pdf('sci/03-metals/3.2-uses.pdf')
+    ]);
+
+    assert.equal(analysis.chapters.length, 1);
+    // Ruling F2: a container chapter keeps its folder name verbatim and says so.
+    assert.equal(analysis.chapters[0].title, '03-metals');
+    assert.equal(analysis.chapters[0].titleSource, 'filename');
+    assert.equal(analysis.chapters[0].file, null);
+    assert.equal(analysis.chapters[0].topics.length, 2);
+    assert.equal(analysis.chapters[0].topics[0].name, 'T sci/03-metals/3.1-properties.pdf');
+    assert.ok(analysis.chapters[0].topics[0].file.url);
+  });
+
+  // REVIEW FOCUS 4: one bad file must not cost the admin the other fourteen.
+  it('skips a failing file and keeps going', async () => {
+    const http = fakeHttp(async (_u, body) => {
+      const name = body.get('relativePath');
+      if (name === 'sci/02-b.pdf') throw { response: { data: { message: 'This file could not be read as a PDF.' } } };
+      return fileReply(`T ${name}`, name);
+    });
+    const svc = createSyllabusImportService(http);
+
+    const analysis = await svc.analyzeFolder([pdf('sci/01-a.pdf'), pdf('sci/02-b.pdf'), pdf('sci/03-c.pdf')]);
+
+    assert.equal(analysis.chapters.length, 2);
+    assert.ok(analysis.warnings.some((w) => w.includes('02-b.pdf')), 'the failed file is named');
+  });
+
+  // REVIEW FOCUS 1 + 2 at the service boundary.
+  it('reports non-PDF files it skipped, and a folder with no PDFs at all', async () => {
+    const svc = createSyllabusImportService(fakeHttp(() => fileReply('x', 'x')));
+    const junk = new File([new Uint8Array([1])], '.DS_Store');
+    Object.defineProperty(junk, 'webkitRelativePath', { value: 'sci/.DS_Store' });
+
+    const analysis = await svc.analyzeFolder([junk]);
+
+    assert.deepEqual(analysis.chapters, []);
+    assert.ok(analysis.warnings.some((w) => /skipped/i.test(w)));
+  });
+});

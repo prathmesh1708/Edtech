@@ -85,7 +85,10 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syllabusId, analysis]);
 
-  const source = describeSource(analysis.detectedBy, analysis.confidence);
+  const source = describeSource(analysis.detectedBy, analysis.confidence, {
+    folderName: analysis.folderName,
+    fileCount: analysis.chapters?.length || 0
+  });
   const detectedChapters = analysis.chapters;
   const file = analysis.file || {};
 
@@ -182,7 +185,9 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
           />
           <span style={s.rowTitle}>{value(ch, 'title')}</span>
           <span style={s.meta}>
-            pp. {value(ch, 'pageStart')}–{value(ch, 'pageEnd')} · {plural((edits[ch.importKey]?.topicsText === undefined ? ch.topics.length : edits[ch.importKey].topicsText.split('\n').filter((l) => l.trim()).length), 'topic')}
+            {value(ch, 'pageStart') != null && `pp. ${value(ch, 'pageStart')}–${value(ch, 'pageEnd')} · `}
+            {plural((edits[ch.importKey]?.topicsText === undefined ? ch.topics.length : edits[ch.importKey].topicsText.split('\n').filter((l) => l.trim()).length), 'topic')}
+            {ch.titleSource === 'filename' && ' · title from the filename'}
           </span>
           <button
             type="button" style={s.iconBtn} aria-label="Edit this chapter"
@@ -203,7 +208,7 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
 
   return (
     <div style={s.panel} role="region" aria-label="Import from PDF">
-      <p style={s.title}>{file.filename || 'PDF'} · {plural(analysis.pageCount, 'page')}</p>
+      <p style={s.title}>{file.filename || analysis.folderName || 'PDF'} · {plural(analysis.pageCount, 'page')}</p>
       <p style={source.caution ? s.caution : s.meta}>{source.label}</p>
       {analysis.detectedBy !== 'none' && (
         <p style={analysis.confidence === 'low' ? s.caution : s.meta}>
