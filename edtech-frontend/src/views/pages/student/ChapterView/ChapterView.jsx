@@ -7,6 +7,7 @@ import Card from '../../../components/common/Card/Card';
 import Badge from '../../../components/common/Badge/Badge';
 import { downloadPDF } from '../../../../utils/pdfGenerator';
 import { normalizeResources, toEmbedUrl, isSafeUrl } from '../../../../utils/resourceUtils';
+import { resourceOpenUrl } from '../../../../utils/resourceLinks';
 import syllabusManagementService from '../../../../models/services/syllabusManagementService';
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 
@@ -94,7 +95,7 @@ const ResourceChip = ({ resource, onPlay }) => {
       onPlay(resource);
       return;
     }
-    window.open(resource.url, '_blank', 'noopener,noreferrer');
+    window.open(resourceOpenUrl(resource), '_blank', 'noopener,noreferrer');
   };
 
   return (
