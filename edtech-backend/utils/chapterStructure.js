@@ -71,17 +71,24 @@ export function computePageRanges(chapters, pageCount) {
  * resolved to a page are dropped so they never reach range computation.
  */
 export function outlineToChapters(outline, resolvePage) {
+  // An empty or missing bookmark title must still come out a string: `undefined`
+  // would reach the form and fail the schema's `required` on the admin's next Save.
+  const title = (node) => String(node.title ?? '').trim();
   const chapters = [];
   for (const node of outline || []) {
+    // A malformed outline can hold a null entry, and the `parse()` call site does not
+    // wrap this, so dereferencing one would be a 500 for the admin.
+    if (!node) continue;
     const pageStart = resolvePage(node.dest);
     if (pageStart == null) continue;
     const topics = [];
     for (const child of node.items || []) {
+      if (!child) continue;
       const topicStart = resolvePage(child.dest);
       if (topicStart == null) continue;
-      topics.push({ name: child.title, pageStart: topicStart });
+      topics.push({ name: title(child), pageStart: topicStart });
     }
-    chapters.push({ title: node.title, pageStart, topics });
+    chapters.push({ title: title(node), pageStart, topics });
   }
   return chapters;
 }

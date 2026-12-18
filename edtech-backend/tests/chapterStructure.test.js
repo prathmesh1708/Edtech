@@ -133,3 +133,17 @@ test('outlineToChapters drops unresolvable nodes but keeps siblings and parents'
   );
   assert.deepEqual(parent[0].topics, [{ name: 'y', pageStart: 2 }]);
 });
+
+// A malformed outline reaches `parse()` unguarded, so a null entry here is a 500
+// for the admin, and an empty bookmark title becomes a chapter whose `title` fails
+// the schema's `required` the moment they press Save.
+test('outlineToChapters survives null nodes and blank titles', () => {
+  const out = outlineToChapters(
+    [null, { title: '  Spaced  Out  ', dest: 1 }, { dest: 2, items: [null, { dest: 3 }] }, undefined],
+    (d) => d
+  );
+  assert.equal(out.length, 2);
+  assert.equal(out[0].title, 'Spaced  Out');
+  assert.equal(out[1].title, '');
+  assert.deepEqual(out[1].topics, [{ name: '', pageStart: 3 }]);
+});
