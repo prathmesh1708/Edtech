@@ -21,23 +21,6 @@ export const describeSource = (detectedBy, confidence) => {
   }
 };
 
-/**
- * Mirror of the server's `buildMatchKey` (edtech-backend/utils/chapterStructure.js).
- * The server identifies a chapter to remove by this key, so the two must agree.
- */
-export const matchKey = (title) => {
-  const clean = (text) =>
-    text
-      .toLowerCase()
-      .replace(/&/g, ' and ')
-      .replace(/(?<!\d)\.|\.(?!\d)|[^\p{L}\p{N}\s.]/gu, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  const raw = String(title ?? '');
-  const stripped = clean(raw.replace(/^\s*(?:chapter|unit|lesson)\s*(?=\d)(?:\d+(?!\d|\.\d)\s*[:.\-–—]?\s*)?/i, ''));
-  return stripped || clean(raw);
-};
-
 export const topicsToText = (topics) => (topics || []).map((t) => t.name).join('\n');
 
 /** One topic per line. A topic whose name is unchanged keeps its detected page. */

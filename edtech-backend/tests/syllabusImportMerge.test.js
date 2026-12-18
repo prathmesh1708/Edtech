@@ -263,6 +263,24 @@ test('applyImport removes a missing chapter only when its key is listed', () => 
   assert.ok(byTitle(stubborn, 'Revision Strategy'));
 });
 
+test('applyImport removes exactly the missing chapter whose source.importKey is listed', () => {
+  const merged = applyImport(existing(), analysis(), opts({ removeMissingKeys: ['old-key-2'] }));
+  assert.equal(byTitle(merged, 'Periodic Classification'), undefined);
+  assert.ok(byTitle(merged, 'Revision Strategy'));
+  assert.ok(byTitle(merged, 'Metals and Non-metals'));
+  // Compared with keeping everything, only that one chapter is gone.
+  const kept = applyImport(existing(), analysis(), opts());
+  assert.deepEqual(kept.map((c) => c.title).filter((x) => !merged.some((m) => m.title === x)), ['Periodic Classification']);
+});
+
+test('applyImport never removes a hand-made or still-detected chapter by importKey', () => {
+  const start = existing();
+  start[0].source = { ...(start[0].source || {}), importKey: 'hand-key' };
+  const merged = applyImport(start, analysis(), opts({ removeMissingKeys: ['hand-key', 'old-key-1'] }));
+  assert.ok(byTitle(merged, 'Revision Strategy'));
+  assert.ok(byTitle(merged, 'Metals and Non-metals'));
+});
+
 test('applyImport appends new chapters in page order', () => {
   const twoNew = analysis();
   twoNew.chapters.push({

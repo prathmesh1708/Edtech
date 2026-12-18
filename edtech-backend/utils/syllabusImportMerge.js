@@ -288,7 +288,7 @@ export function classifyImport(existingChapters, analysis) {
  * Produces the merged `chapters[]` the admin's form is populated with. Reads
  * only; the input arrays and every hand-made row inside them come out
  * unmodified. `file` is `{ url, fileHash, filename }` (the caller passes
- * `analysis.file`), and `removeMissingKeys` holds the `buildMatchKey` of each
+ * `analysis.file`), and `removeMissingKeys` holds the `source.importKey` (or, for older callers, the `buildMatchKey`) of each
  * no-longer-detected chapter the admin explicitly ticked for removal.
  *
  * `now` is injectable only so the idempotency guarantee can be *proved*: a test
@@ -312,7 +312,12 @@ export function applyImport(existingChapters, analysis, { file, removeMissingKey
     }
     // Missing chapters are kept unless ticked; hand-made chapters are never in
     // `missing`, so no key can remove one.
-    if (missingSet.has(chapter) && toRemove.has(buildMatchKey(chapter.title))) continue;
+    // The row's stored `source.importKey` is the identity the admin UI sends; the title
+    // match key is still accepted so older callers keep working.
+    if (
+      missingSet.has(chapter) &&
+      (toRemove.has(chapter.source?.importKey) || toRemove.has(buildMatchKey(chapter.title)))
+    ) continue;
     merged.push(chapter);
   }
 

@@ -2,7 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   describeSource,
-  matchKey,
   topicsToText,
   topicsFromText,
   rangeProblem,
@@ -20,19 +19,6 @@ describe('describeSource', () => {
     assert.equal(describeSource('outline', 'low').caution, true);
     assert.equal(describeSource('outline', 'high').caution, false);
     assert.equal(describeSource('ai', 'high').caution, true); // AI is always to be checked
-  });
-});
-
-describe('matchKey', () => {
-  it('matches the server: prefix and punctuation differences collapse', () => {
-    assert.equal(matchKey('Chapter 4: Metals and Non-metals'), matchKey('Unit 4 - Metals & Non-metals'));
-  });
-  it('keeps sub-heading numbers distinct', () => {
-    assert.notEqual(matchKey('Chapter 4.1 Foo'), matchKey('Chapter 4.2 Foo'));
-    assert.equal(matchKey('Chapter 4.1 Foo'), '4.1 foo');
-  });
-  it('keeps a prefix-only title non-empty', () => {
-    assert.equal(matchKey('Unit 4'), 'unit 4');
   });
 });
 

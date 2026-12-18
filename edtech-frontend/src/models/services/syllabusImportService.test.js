@@ -69,6 +69,12 @@ describe('previewMerge', () => {
     assert.deepEqual(out, reply);
   });
 
+  it('sends removeMissingKeys through untouched, as the importKeys the panel chose', async () => {
+    const http = fakeHttp(() => ({ data: {} }));
+    await createSyllabusImportService(http).previewMerge('sys-1', {}, ['imp-key-1', 'imp-key-2']);
+    assert.deepEqual(http.calls[0][1].removeMissingKeys, ['imp-key-1', 'imp-key-2']);
+  });
+
   it('defaults removeMissingKeys to an empty list', async () => {
     const http = fakeHttp(() => ({ data: {} }));
     await createSyllabusImportService(http).previewMerge('sys-1', {});

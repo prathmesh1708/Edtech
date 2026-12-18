@@ -3,7 +3,6 @@ import { MoreVertical, Loader, AlertCircle } from 'lucide-react';
 import { previewMerge } from '../../../../models/services/syllabusImportService';
 import {
   describeSource,
-  matchKey,
   rangeProblem,
   topicsToText,
   buildEditedAnalysis
@@ -111,9 +110,10 @@ const ImportFromPdfPanel = ({ syllabusId, analysis, onApply, onCancel }) => {
     setError('');
     try {
       const edited = buildEditedAnalysis(analysis, edits, excluded);
+      // The server's own stored importKey identifies each chapter; no title logic lives here.
       const keys = (classification?.missing || [])
-        .map((c) => matchKey(c.title))
-        .filter((k) => removeMissing.has(k));
+        .map((c) => c.source?.importKey)
+        .filter((k) => k && removeMissing.has(k));
       const { merged } = await previewMerge(syllabusId, edited, keys);
       onApply(merged); // fills the form in memory only; Save is still the admin's call
     } catch (e) {
@@ -242,10 +242,10 @@ const ImportFromPdfPanel = ({ syllabusId, analysis, onApply, onCancel }) => {
           <div style={s.bucketHead}>NOT IN THIS PDF — kept unless you untick ({c.missing.length})</div>
           {c.missing.length === 0 && <p style={s.meta}>Every previously imported chapter is still in this PDF.</p>}
           {c.missing.map((ch) => {
-            const key = matchKey(ch.title);
+            const key = ch.source?.importKey;
             const removing = removeMissing.has(key);
             return (
-              <div key={ch._id || key} style={s.row}>
+              <div key={key} style={s.row}>
                 <div style={s.rowTop}>
                   {/* Ticked means "keep": the default, so nothing is removed unless the admin unticks. */}
                   <input
