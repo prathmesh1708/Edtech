@@ -428,3 +428,50 @@ describe('analyze-file (one chapter per PDF)', () => {
     assert.equal(res.body.reason, 'password');
   });
 });
+
+describe('preview-merge with a folder analysis', () => {
+  const folderAnalysis = () => ({
+    detectedBy: 'folder',
+    confidence: 'high',
+    folderName: 'class10-science',
+    warnings: [],
+    chapters: [
+      {
+        title: 'Metals',
+        importKey: 'fk-1',
+        pageStart: null,
+        pageEnd: null,
+        file: { url: 'http://x/metals.pdf', fileHash: 'h-metals', filename: 'metals.pdf', pageCount: 22 },
+        topics: []
+      }
+    ]
+  });
+
+  it('accepts an analysis with no top-level file when each chapter carries its own', async () => {
+    const res = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis: folderAnalysis() });
+    assert.equal(res.status, 200, res.body?.message);
+    assert.equal(res.body.merged.length, 1);
+    assert.equal(res.body.merged[0].resources[0].url, 'http://x/metals.pdf');
+    assert.equal(res.body.merged[0].resources[0].pageStart, null);
+  });
+
+  it('accepts a container chapter that has no file at all', async () => {
+    const analysis = folderAnalysis();
+    analysis.chapters[0].file = null;
+    analysis.chapters[0].topics = [
+      { name: 'Properties', file: { url: 'http://x/p.pdf', fileHash: 'h-p', filename: 'p.pdf', pageCount: 4 } }
+    ];
+    const res = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis });
+    assert.equal(res.status, 200, res.body?.message);
+    assert.deepEqual(res.body.merged[0].resources, []);
+    assert.equal(res.body.merged[0].topics[0].resources.length, 1);
+  });
+
+  it('rejects a chapter whose own file is malformed', async () => {
+    const analysis = folderAnalysis();
+    analysis.chapters[0].file = { url: 'http://x/a.pdf' }; // no fileHash
+    const res = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis });
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /file/i);
+  });
+});

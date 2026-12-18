@@ -90,3 +90,16 @@ test('planFolderUpload handles an empty selection', () => {
   assert.deepEqual(plan.skipped, []);
   assert.equal(plan.folderName, '');
 });
+
+test('planFolderUpload orders loose PDFs and sub-folders together by their number', () => {
+  // The bug: sorting compared a full path ('sci/01-a.pdf') against a bare folder
+  // name ('02-metals'), so sub-folder chapters jumped the queue.
+  const plan = planFolderUpload([
+    f('sci/01-a.pdf'),
+    f('sci/02-metals/2.1-x.pdf'),
+    f('sci/03-c.pdf'),
+    f('sci/04-air/04-air.pdf')
+  ]);
+  assert.deepEqual(plan.chapters.map((c) => c.name), ['01-a.pdf', '02-metals', '03-c.pdf', '04-air.pdf']);
+  assert.deepEqual(plan.chapters.map((c) => c.ordinal), [0, 1, 2, 3]);
+});

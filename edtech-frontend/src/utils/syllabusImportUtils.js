@@ -34,12 +34,24 @@ export const topicsToText = (topics) => (topics || []).map((t) => t.name).join('
 
 /** One topic per line. A topic whose name is unchanged keeps its detected page. */
 export const topicsFromText = (text, originalTopics = []) => {
-  const pages = new Map((originalTopics || []).map((t) => [t.name, t.pageStart ?? null]));
+  // Carry forward everything the admin cannot retype. A folder-imported topic owns
+  // a PDF; rebuilding the list from the textarea without it meant that editing one
+  // topic's name silently dropped every topic's file in that chapter.
+  const kept = new Map(
+    (originalTopics || []).map((t) => [t.name, { pageStart: t.pageStart ?? null, file: t.file ?? null }])
+  );
   return String(text || '')
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((name) => ({ name, pageStart: pages.get(name) ?? null }));
+    .map((name) => {
+      const previous = kept.get(name);
+      return {
+        name,
+        pageStart: previous?.pageStart ?? null,
+        ...(previous?.file ? { file: previous.file } : {})
+      };
+    });
 };
 
 /** Returns a message for an invalid page range, or '' when it is fine (1-based, inclusive). */

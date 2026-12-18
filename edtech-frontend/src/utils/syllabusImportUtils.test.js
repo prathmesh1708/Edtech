@@ -98,3 +98,17 @@ describe('rangeProblem with no page range', () => {
     assert.notEqual(rangeProblem(3, null, 40), '');
   });
 });
+
+describe('topicsFromText preserves what the admin cannot retype', () => {
+  it("keeps each topic's file when the topic list is edited", () => {
+    // Folder-imported topics each carry their own PDF. Editing one topic's name
+    // must not drop every topic's file — the admin cannot type a file back.
+    const originals = [
+      { name: 'Properties', file: { url: 'http://x/p.pdf', fileHash: 'h-p' } },
+      { name: 'Uses', file: { url: 'http://x/u.pdf', fileHash: 'h-u' } }
+    ];
+    const edited = topicsFromText('Properties of metals\nUses', originals);
+    assert.equal(edited.length, 2);
+    assert.equal(edited[1].file.url, 'http://x/u.pdf', 'an untouched topic keeps its PDF');
+  });
+});

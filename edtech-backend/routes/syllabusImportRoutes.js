@@ -175,8 +175,31 @@ export function createSyllabusImportRouter({ detect = detectStructure, readTitle
       if (!analysis || !Array.isArray(analysis.chapters)) {
         return res.status(400).json({ message: 'An analysis with chapters is required.' });
       }
-      const f = analysis.file;
-      if (!f || typeof f.url !== 'string' || !f.url || typeof f.fileHash !== 'string' || !f.fileHash) {
+      // Two shapes arrive here. A single-PDF import shares one file across every
+      // chapter, so `analysis.file` must be there. A folder import has no shared
+      // file at all: each chapter carries its own, and a chapter formed from a
+      // sub-folder carries none because it is only a container for its topics.
+      // So the rule is per chapter, not per analysis: anything that claims a page
+      // range is a slice of some document and needs one; a whole-file chapter does
+      // not. Any file that IS supplied must be well formed either way.
+      const wellFormed = (f) =>
+        !!f && typeof f.url === 'string' && !!f.url && typeof f.fileHash === 'string' && !!f.fileHash;
+
+      if (analysis.file !== undefined && analysis.file !== null && !wellFormed(analysis.file)) {
+        return res.status(400).json({ message: 'analysis.file needs a url and a fileHash.' });
+      }
+      const badFile = analysis.chapters.find(
+        (c) => c?.file !== undefined && c?.file !== null && !wellFormed(c.file)
+      );
+      if (badFile) {
+        return res.status(400).json({
+          message: `The file for "${badFile.title || 'a chapter'}" needs a url and a fileHash.`
+        });
+      }
+      const slicedWithoutFile = analysis.chapters.find(
+        (c) => c?.pageStart != null && !wellFormed(c?.file) && !wellFormed(analysis.file)
+      );
+      if (slicedWithoutFile) {
         return res.status(400).json({ message: 'analysis.file with a url and fileHash is required.' });
       }
       if (!Array.isArray(removeMissingKeys)) {

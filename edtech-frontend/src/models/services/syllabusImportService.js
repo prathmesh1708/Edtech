@@ -46,7 +46,7 @@ export const createSyllabusImportService = (http) => {
      *
      * @returns {Promise<{title, titleSource, relativePath, importKey, file}>}
      */
-    analyzeFile(file, { relativePath, ordinal }, onProgress) {
+    analyzeFile(file, { relativePath, ordinal, signal }, onProgress) {
       const form = new FormData();
       form.append('file', file);
       form.append('relativePath', String(relativePath ?? ''));
@@ -54,6 +54,7 @@ export const createSyllabusImportService = (http) => {
       return call('/syllabus-import/analyze-file', form, {
         headers: { 'Content-Type': 'multipart/form-data' },
         timeout: 0,
+        signal,
         onUploadProgress: (e) => {
           if (onProgress && e.total) onProgress(Math.round((e.loaded * 100) / e.total));
         }
@@ -88,11 +89,12 @@ export const createSyllabusImportService = (http) => {
 
       const read = async (entry) => {
         if (signal?.aborted) throw new Error('Import cancelled.');
-        onFileStart?.({ name: entry.name, done, total });
         try {
+          onFileStart?.({ name: entry.name, done, total });
           const result = await this.analyzeFile(entry.file, {
             relativePath: entry.relativePath,
-            ordinal: done
+            ordinal: done,
+            signal
           });
           done += 1;
           onFileDone?.({ name: entry.name, done, total });

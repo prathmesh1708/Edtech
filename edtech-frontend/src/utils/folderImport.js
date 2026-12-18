@@ -62,7 +62,12 @@ export function planFolderUpload(files) {
   const chapters = [];
 
   for (const entry of (groups.get('') || []).sort((a, b) => naturalCompare(a.name, b.name))) {
-    chapters.push({ relativePath: entry.relativePath, name: entry.name, file: entry.file, topics: [] });
+    // sortKey is the segment directly under the picked folder, so a loose PDF and
+    // a sub-folder chapter are compared like with like. Sorting a full path against
+    // a bare folder name put sub-folders first regardless of their number.
+    chapters.push({
+      relativePath: entry.relativePath, name: entry.name, file: entry.file, sortKey: entry.name, topics: []
+    });
   }
 
   for (const [folder, entries] of groups) {
@@ -76,11 +81,12 @@ export function planFolderUpload(files) {
       relativePath: own ? own.relativePath : null,
       name: own ? own.name : folder,
       file: own ? own.file : null,
+      sortKey: folder,
       topics: topics.map((t) => ({ relativePath: t.relativePath, name: t.name, file: t.file }))
     });
   }
 
-  chapters.sort((a, b) => naturalCompare(a.relativePath || a.name, b.relativePath || b.name));
+  chapters.sort((a, b) => naturalCompare(a.sortKey, b.sortKey));
   chapters.forEach((chapter, i) => {
     chapter.ordinal = i;
   });
