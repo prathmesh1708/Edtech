@@ -4,8 +4,9 @@ import path from 'path';
 import crypto from 'node:crypto';
 import { adminOnly } from '../middleware/authMiddleware.js';
 import { pdfOnlyUpload, publicUrl, UPLOAD_DIR } from './uploadRoutes.js';
-import { detectStructure, PdfReadError } from '../services/pdfStructureService.js';
+import { detectStructure, readChapterTitle, PdfReadError } from '../services/pdfStructureService.js';
 import { classifyImport, applyImport } from '../utils/syllabusImportMerge.js';
+import { buildImportKey, cleanFilenameTitle } from '../utils/chapterStructure.js';
 import Syllabus from '../models/Syllabus.js';
 import Subject from '../models/Subject.js';
 import { resolveCuratedId } from '../controllers/syllabusController.js';
@@ -65,8 +66,8 @@ async function storedChaptersFor(syllabusId) {
 export const readErrorMessage = (reason) =>
   (READ_ERROR_MESSAGES[reason] || READ_ERROR_MESSAGES.corrupt)();
 
-/** `detect` is injectable so tests can force the failure modes a fixture cannot. */
-export function createSyllabusImportRouter({ detect = detectStructure } = {}) {
+/** `detect` and `readTitle` are injectable so tests can force the failure modes a fixture cannot. */
+export function createSyllabusImportRouter({ detect = detectStructure, readTitle = readChapterTitle } = {}) {
   const router = express.Router();
 
   // POST /api/syllabus-import/analyze — multipart field `file` (PDF)
@@ -105,6 +106,64 @@ export function createSyllabusImportRouter({ detect = detectStructure } = {}) {
         }
         console.error('syllabus import analyze failed:', e);
         return res.status(500).json({ message: 'Could not analyse this PDF.' });
+      }
+    });
+  });
+
+  /*
+   * POST /api/syllabus-import/analyze-file — multipart `file` (PDF), plus form
+   * fields `relativePath` and `ordinal`.
+   *
+   * One PDF, one chapter. Used by the folder import, where the admin has already
+   * split the book and each file IS a chapter — so there is no page range to find,
+   * only a title to read. Side-effect-free with respect to syllabus data, like
+   * /analyze: it stores the file and reads it, and touches no database.
+   *
+   * `ordinal` is always 0 in the import key: each file has its own hash, so two
+   * files can never collide on the key even when their titles match.
+   */
+  router.post('/analyze-file', ...adminOnly, (req, res) => {
+    pdfOnlyUpload.single('file')(req, res, async (err) => {
+      if (err) {
+        const tooBig = err.code === 'LIMIT_FILE_SIZE';
+        return res.status(tooBig ? 413 : 400).json({
+          message: tooBig
+            ? `File is too large (max ${process.env.MAX_UPLOAD_MB || 200} MB).`
+            : err.message || 'Upload failed.'
+        });
+      }
+      if (!req.file) return res.status(400).json({ message: 'No file received.' });
+
+      const storedPath = path.join(UPLOAD_DIR, req.file.filename);
+      try {
+        const buffer = await fs.promises.readFile(storedPath);
+        const fileHash = crypto.createHash('sha256').update(buffer).digest('hex');
+        const read = await readTitle(buffer, { fileHash });
+
+        // A readable PDF that simply says nothing about itself is not an error:
+        // fall back to its filename and tell the panel the title was not read.
+        const title = read.title || cleanFilenameTitle(req.file.originalname);
+        const titleSource = read.title ? read.titleSource : 'filename';
+
+        return res.json({
+          title,
+          titleSource,
+          relativePath: String(req.body?.relativePath || req.file.originalname),
+          importKey: buildImportKey(fileHash, title, 0),
+          file: {
+            url: publicUrl(req, req.file.filename),
+            filename: req.file.originalname,
+            pageCount: read.pageCount,
+            fileHash
+          }
+        });
+      } catch (e) {
+        await fs.promises.unlink(storedPath).catch(() => {});
+        if (e instanceof PdfReadError) {
+          return res.status(400).json({ message: readErrorMessage(e.reason), reason: e.reason });
+        }
+        console.error('syllabus import analyze-file failed:', e);
+        return res.status(500).json({ message: 'Could not read this PDF.' });
       }
     });
   });
