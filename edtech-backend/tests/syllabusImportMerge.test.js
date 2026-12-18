@@ -461,3 +461,38 @@ test('applyImport does not duplicate a renamed chapter on re-import of the same 
   assert.equal(importedPdf(merged[0]).pageStart, 41);
   assert.equal(importedPdf(merged[0]).pageEnd, 62);
 });
+
+test('classifyImport does not let a title match steal a row another detected chapter owns by key', () => {
+  // Two chapters share a title in this book; the admin renamed neither, but only the
+  // second one's row is still stored. Pairing by title in page order would hand that
+  // row to the first detected copy and call the second one new.
+  const stored = [{
+    _id: 'ch-ex-2',
+    title: 'Exercise',
+    description: '',
+    progress: 0,
+    topics: [],
+    resources: [],
+    source: {
+      kind: 'pdf-import',
+      importKey: buildImportKey(FILE_HASH, 'Exercise', 1),
+      fileHash: FILE_HASH,
+      detectedBy: 'outline',
+      importedAt: null,
+    },
+  }];
+  const twoExercises = {
+    detectedBy: 'outline',
+    chapters: [
+      { title: 'Exercise', pageStart: 100, pageEnd: 110, importKey: buildImportKey(FILE_HASH, 'Exercise', 0), topics: [] },
+      { title: 'Exercise', pageStart: 200, pageEnd: 210, importKey: buildImportKey(FILE_HASH, 'Exercise', 1), topics: [] },
+    ],
+  };
+  const { updates, newChapters, missing } = classifyImport(stored, twoExercises);
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].existing._id, 'ch-ex-2');
+  assert.equal(updates[0].incoming.pageStart, 200, 'paired with its own key, not the first title match');
+  assert.equal(newChapters.length, 1);
+  assert.equal(newChapters[0].pageStart, 100);
+  assert.equal(missing.length, 0);
+});

@@ -268,7 +268,7 @@ export function classifyImport(existingChapters, analysis) {
   const updates = [];
   const newChapters = [];
   const skippedHandMade = [];
-  // A chapter sits in both maps, so whichever queue pairs it second must skip it.
+  // A chapter is in both maps, so whichever queue reaches it second must skip it.
   const paired = new Set();
   const take = (queue) => {
     while (queue?.length) {
@@ -280,21 +280,34 @@ export function classifyImport(existingChapters, analysis) {
     }
     return null;
   };
+  const addUpdate = (existing, incoming) => updates.push({
+    existing,
+    incoming,
+    keptResourceCount: (existing.resources || []).filter((r) => !isImported(r)).length,
+  });
+
   // Page order once, here, so pairing duplicate titles against the queues and appending
   // new chapters cannot disagree about which detected copy comes first.
   const detected = [...(analysis?.chapters || [])].sort((a, b) => a.pageStart - b.pageStart);
+
+  // Pass 1 — pair on the stored importKey: the same file's exact identity, which
+  // survives the admin renaming the chapter (9). A whole pass of its own, before any
+  // title matching, so a detected chapter cannot take a row by title that a later
+  // detected chapter owns outright by key.
+  const unpaired = [];
   for (const incoming of detected) {
+    const existing = incoming.importKey && take(availableByImportKey.get(incoming.importKey));
+    if (existing) addUpdate(existing, incoming);
+    else unpaired.push(incoming);
+  }
+
+  // Pass 2 — the normalised title, which is all a different file (a new edition, with
+  // all-new hashes) leaves to match on.
+  for (const incoming of unpaired) {
     const key = buildMatchKey(incoming.title);
-    // importKey first (same file, exact identity, survives a rename), title second
-    // (a different file — a new edition — where the title is all there is to match on).
-    const existing = (incoming.importKey && take(availableByImportKey.get(incoming.importKey)))
-      || take(available.get(key));
+    const existing = take(available.get(key));
     if (existing) {
-      updates.push({
-        existing,
-        incoming,
-        keptResourceCount: (existing.resources || []).filter((r) => !isImported(r)).length,
-      });
+      addUpdate(existing, incoming);
       continue;
     }
     // A hand-made chapter already owns this title. It is not ours to update, and
@@ -307,6 +320,8 @@ export function classifyImport(existingChapters, analysis) {
     }
     newChapters.push(incoming);
   }
+  // Two passes interleave the buckets; the review panel reads them in page order.
+  updates.sort((a, b) => a.incoming.pageStart - b.incoming.pageStart);
 
   const matched = new Set(updates.map((u) => u.existing));
   const missing = (existingChapters || []).filter((c) => isImported(c) && !matched.has(c));
