@@ -42,7 +42,7 @@ const StudentLayout = () => {
     navigate(ROUTES.HOME);
   };
 
-  const currentUser = user || { name: 'John Doe', classId: '10', board: 'CBSE', email: 'student@example.com' };
+  const currentUser = user || { name: 'Student', classId: '', board: '', email: '' };
 
   useEffect(() => {
     const fetchNotifications = async () => {

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, BookOpen, ChevronRight, Layers, Sparkles } from 'lucide-react';
 import * as Icons from 'lucide-react';
-import { resolveBoardInfo, CLASSES, SUBJECTS } from '../../../../config/constants';
+import { resolveBoardInfo, CLASSES } from '../../../../config/constants';
 import { ROUTES, generateRoute } from '../../../../config/routes';
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 import syllabusService from '../../../../models/services/syllabusService';
@@ -18,23 +18,6 @@ const SyllabusDetail = () => {
   const gridRef = useScrollAnimation('stagger');
 
   const [subjectsList, setSubjectsList] = useState([]);
-
-  // Offline fallback. Ids follow the server's `curated-<board>-<class>-<index>` scheme so
-  // a card still opens its own subject and class instead of 404ing or, as before,
-  // resolving to Class 10 Mathematics.
-  const buildFallbackSubjects = () => {
-    const nb = String(boardId || 'cbse').replace(/^state-/, '').toLowerCase();
-    const nc = String(classId || '').match(/\d+/)?.[0];
-    return SUBJECTS.slice(0, parseInt(classId, 10) > 10 ? 10 : 6).map((sub, i) => ({
-      id: nc ? `curated-${nb}-${nc}-${i}` : sub.id,
-      name: sub.name,
-      code: `${sub.name.substring(0, 3).toUpperCase()}-${nc || ''}`,
-      description: `Core ${board.name} syllabus for ${sub.name}`,
-      color: sub.color,
-      icon: sub.icon,
-      chaptersCount: 12
-    }));
-  };
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -49,23 +32,18 @@ const SyllabusDetail = () => {
           items = res.data.data;
         }
 
-        if (items.length > 0) {
-          setSubjectsList(items.map((it) => ({
-            id: it._id || it.id,
-            name: it.subjectName || it.name,
-            code: it.subjectCode || it.code,
-            description: it.description || '',
-            color: it.color || '#4F6EF7',
-            icon: it.icon || 'BookOpen',
-            chaptersCount: it.chapters ? it.chapters.length : 10
-          })));
-        } else {
-          // Fallback to constants
-          setSubjectsList(buildFallbackSubjects());
-        }
+        setSubjectsList(items.map((it) => ({
+          id: it._id || it.id,
+          name: it.subjectName || it.name,
+          code: it.subjectCode || it.code,
+          description: it.description || '',
+          color: it.color || '#4F6EF7',
+          icon: it.icon || 'BookOpen',
+          chaptersCount: Array.isArray(it.chapters) ? it.chapters.length : 0
+        })));
       } catch (err) {
-        console.warn('Could not fetch backend syllabus subjects, using fallback:', err);
-        setSubjectsList(buildFallbackSubjects());
+        console.warn('Could not fetch backend syllabus subjects:', err);
+        setSubjectsList([]);
       } finally {
         setLoading(false);
       }
@@ -143,6 +121,10 @@ const SyllabusDetail = () => {
             <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--color-text-secondary)' }}>
               Loading {board.name} curriculum...
             </div>
+          ) : subjectsList.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '48px 24px', background: 'var(--color-surface)', borderRadius: 'var(--radius-xl)', border: '1px solid var(--color-border-light)', color: 'var(--color-text-secondary)' }}>
+              No subjects configured for {board.name} {cls.name} yet.
+            </div>
           ) : (
             <div className="responsive-grid-3" style={{ gap: 'var(--space-4)' }} ref={gridRef}>
               {subjectsList.map((subj) => {
@@ -171,7 +153,7 @@ const SyllabusDetail = () => {
                       <div>
                         <h3 style={{ fontWeight: '600', marginBottom: '2px', fontSize: '15px' }}>{subj.name}</h3>
                         <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>
-                          {subj.code} • {subj.chaptersCount || 8} Chapters
+                          {subj.code ? `${subj.code} • ` : ''}{subj.chaptersCount} {subj.chaptersCount === 1 ? 'Chapter' : 'Chapters'}
                         </span>
                       </div>
                     </div>

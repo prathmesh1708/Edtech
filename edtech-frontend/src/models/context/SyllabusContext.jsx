@@ -115,50 +115,12 @@ export const SyllabusProvider = ({ children }) => {
         }));
         setSubjects(formattedSubjects);
       } else {
-        const nc = String(selectedClass).replace(/\D+/g, '');
-        const isMP = targetQueryBoard === 'state-mp' || targetQueryBoard === 'mp';
-        const isUP = targetQueryBoard === 'state-up' || targetQueryBoard === 'up';
-
-        let defaultFallbackSubjects = [];
-        if (isMP) {
-          defaultFallbackSubjects = [
-            { id: `default-mp-math-${nc}`, name: 'Mathematics (MPBSE Ganit)', code: `MP-MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, classLevel: nc, description: 'MP Board Mathematics' },
-            { id: `default-mp-sci-${nc}`, name: 'Science (MPBSE Vigyan)', code: `MP-SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, classLevel: nc, description: 'MP Board Science' },
-            { id: `default-mp-sst-${nc}`, name: 'Social Science (MPBSE Samajik Vigyan)', code: `MP-SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, classLevel: nc, description: 'MP Board Social Science' },
-            { id: `default-mp-hin-${nc}`, name: 'Hindi (MPBSE Hindi Vishesh)', code: `MP-HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'MP Board Hindi Special' },
-            { id: `default-mp-eng-${nc}`, name: 'English (MPBSE English General)', code: `MP-ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'MP Board English General' }
-          ];
-        } else if (isUP) {
-          defaultFallbackSubjects = [
-            { id: `default-up-math-${nc}`, name: 'Mathematics (UPMSP Ganit)', code: `UP-MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, classLevel: nc, description: 'UP Board Mathematics' },
-            { id: `default-up-sci-${nc}`, name: 'Science (UPMSP Vigyan)', code: `UP-SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, classLevel: nc, description: 'UP Board Science' },
-            { id: `default-up-sst-${nc}`, name: 'Social Science (UPMSP Samajik Vigyan)', code: `UP-SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, classLevel: nc, description: 'UP Board Social Science' },
-            { id: `default-up-hin-${nc}`, name: 'Hindi (UPMSP Hindi)', code: `UP-HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'UP Board Hindi' },
-            { id: `default-up-eng-${nc}`, name: 'English (UPMSP English)', code: `UP-ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'UP Board English' }
-          ];
-        } else {
-          defaultFallbackSubjects = [
-            { id: `default-math-${nc}`, name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, classLevel: nc, description: 'Mathematics Core' },
-            { id: `default-sci-${nc}`, name: 'Science', code: `SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, classLevel: nc, description: 'Physics, Chemistry & Biology' },
-            { id: `default-eng-${nc}`, name: 'English', code: `ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'English Grammar & Literature' },
-            { id: `default-sst-${nc}`, name: 'Social Science', code: `SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, classLevel: nc, description: 'History & Geography' },
-            { id: `default-hin-${nc}`, name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'Hindi Vyakaran' }
-          ];
-        }
-        setSubjects(defaultFallbackSubjects);
+        setSubjects([]);
       }
     } catch (err) {
       console.error('Error fetching subjects from backend:', err);
       setError(err.message || 'Failed to fetch syllabus data');
-      const nc = String(selectedClass).replace(/\D+/g, '');
-      const defaultFallbackSubjects = [
-        { id: `default-math-${nc}`, name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', icon: 'Calculator', chapters: [], chapterCount: 4, classLevel: nc, description: 'Mathematics Core' },
-        { id: `default-sci-${nc}`, name: 'Science', code: `SCI-${nc}`, color: '#22C55E', icon: 'FlaskConical', chapters: [], chapterCount: 3, classLevel: nc, description: 'Physics, Chemistry & Biology' },
-        { id: `default-eng-${nc}`, name: 'English', code: `ENG-${nc}`, color: '#EC4899', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'English Grammar & Literature' },
-        { id: `default-sst-${nc}`, name: 'Social Science', code: `SST-${nc}`, color: '#F59E0B', icon: 'Globe', chapters: [], chapterCount: 3, classLevel: nc, description: 'History & Geography' },
-        { id: `default-hin-${nc}`, name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', icon: 'BookOpen', chapters: [], chapterCount: 2, classLevel: nc, description: 'Hindi Vyakaran' }
-      ];
-      setSubjects(defaultFallbackSubjects);
+      setSubjects([]);
     } finally {
       setLoading(false);
     }
@@ -241,7 +203,7 @@ export const SyllabusProvider = ({ children }) => {
 
     const newSubRecord = {
       id: `SUB${Math.floor(1000 + Math.random() * 9000)}`,
-      studentName: user?.name || 'Mohit Admin (Student)',
+      studentName: user?.name || 'Student',
       planName: plan.name || 'Custom Subject Plan',
       targetClass: plan.targetClass || `Class ${selectedClass}`,
       targetSubject: plan.targetSubject || 'All Subjects',
@@ -263,8 +225,8 @@ export const SyllabusProvider = ({ children }) => {
     openRazorpayCheckout({
       planName: plan.name,
       amount: plan.price || 499,
-      studentName: user?.name || 'Mohit Student',
-      studentEmail: user?.email || 'mohit@gmail.com',
+      studentName: user?.name || 'Student',
+      studentEmail: user?.email || '',
       onSuccess: (res) => {
         const planId = plan._id || plan.id;
         setSelectedPlanId(planId);

@@ -260,14 +260,7 @@ export const createSubject = async (req, res, next) => {
         description: item.description,
         color: item.color,
         status: item.status === 'Inactive' ? 'Draft' : 'Published',
-        chapters: [
-          {
-            title: `Chapter 1: ${subjectName} Overview`,
-            description: `Core concepts and fundamental topics for ${subjectName}`,
-            progress: 0,
-            topics: [{ name: 'Introduction', completed: false }]
-          }
-        ]
+        chapters: []
       });
     } catch (e) {
       console.warn('Sync to Syllabus collection warning:', e.message);
@@ -640,13 +633,13 @@ export const createEducationalMaterial = async (req, res, next) => {
       materialTitle,
       materialType: materialType || 'PDF Notes',
       fileUrl: fileUrl || '',
-      fileSize: fileSize || '2.0 MB',
+      fileSize: fileSize || '',
       description: description || '',
-      board: board || 'CBSE',
-      classId: classId || 'Class 10',
-      subject: subject || 'Mathematics',
-      chapter: chapter || 'Chapter 1: Real Numbers',
-      tags: tags || ['General'],
+      board: board || '',
+      classId: classId || '',
+      subject: subject || '',
+      chapter: chapter || '',
+      tags: tags || [],
       language: language || 'English',
       status: status || 'Pending Review',
       visibility: visibility || 'Public',

@@ -281,29 +281,36 @@ describe('syllabus content (admin -> student)', () => {
     assert.ok(!(await listed()).some((s) => s.subjectName === 'Art'), 'deleted subject still listed');
   });
 
-  it('deleting a built-in subject keeps it gone for admins and students, and only for its own class', async () => {
+  it('deleting a syllabus subject removes its Subject Management twin too and keeps it gone for admins and students', async () => {
     const listed = async (cls, token) =>
       (await send('GET', `/api/syllabus?board=cbse&class=${cls}`, null, token)).json;
 
-    const placeholder = (await listed(4, adminToken)).find((s) => String(s._id).startsWith('curated-'));
-    assert.ok(placeholder, 'no built-in subject to delete');
-    const gone = placeholder.subjectName;
+    const created4 = await send('POST', '/api/syllabus', {
+      board: 'cbse',
+      class: '4',
+      subjectName: 'Environmental Studies',
+      subjectCode: 'EVS-4',
+    }, adminToken);
+    assert.equal(created4.status, 201);
 
-    assert.equal((await send('DELETE', `/api/syllabus/${placeholder._id}`, null, adminToken)).status, 200);
+    await send('POST', '/api/syllabus', {
+      board: 'cbse',
+      class: '5',
+      subjectName: 'Environmental Studies',
+      subjectCode: 'EVS-5',
+    }, adminToken);
 
-    // Generated afresh on every request, so the real test is that it stays away.
+    assert.equal((await send('DELETE', `/api/syllabus/${created4.json._id}`, null, adminToken)).status, 200);
+
     const names = async (cls, token) => (await listed(cls, token)).map((s) => s.subjectName);
-    assert.ok(!(await names(4, adminToken)).includes(gone), 'still listed for the admin');
-    assert.ok(!(await names(4, null)).includes(gone), 'still listed for students');
+    assert.ok(!(await names(4, adminToken)).includes('Environmental Studies'), 'still listed for the admin');
+    assert.ok(!(await names(4, null)).includes('Environmental Studies'), 'still listed for students');
 
     // A filter must not resurrect it, and another class must keep its own copy.
-    const searched = (await send('GET', `/api/syllabus?board=cbse&class=4&search=${encodeURIComponent(gone)}`, null, adminToken)).json;
-    assert.ok(!searched.map((s) => s.subjectName).includes(gone), 'search resurrected it');
-    assert.ok((await names(5, adminToken)).includes(gone), 'deleting Class 4 took Class 5 with it');
-
-    // The deletion is recorded as exactly one tombstone, not a visible subject.
-    assert.equal(await Syllabus.countDocuments({ _id: placeholder._id, isDeleted: true }), 1);
-    assert.equal((await send('GET', `/api/syllabus/${placeholder._id}`, null, adminToken)).status, 404);
+    const searched = (await send('GET', `/api/syllabus?board=cbse&class=4&search=${encodeURIComponent('Environmental Studies')}`, null, adminToken)).json;
+    assert.ok(!searched.map((s) => s.subjectName).includes('Environmental Studies'), 'search resurrected it');
+    assert.ok((await names(5, adminToken)).includes('Environmental Studies'), 'deleting Class 4 took Class 5 with it');
+    assert.equal((await send('GET', `/api/syllabus/${created4.json._id}`, null, adminToken)).status, 404);
   });
 
   it('chapter lookups answer 404 for ids that are not chapters', async () => {

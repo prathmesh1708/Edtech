@@ -324,25 +324,18 @@ describe('POST /preview-merge', () => {
   });
 
   it('accepts an empty chapters array and never loads the syllabus', async () => {
+    const subject = await Subject.create({
+      subjectName: 'Science', subjectCode: 'SCI-10', classId: 'Class 10', board: 'CBSE'
+    });
     const { body: analysis } = await upload(realUrl, await withOutline());
     const { status, body } = await previewMerge({
-      syllabusId: 'curated-cbse-10-1',
+      syllabusId: String(subject._id),
       analysis,
       chapters: []
     });
     assert.equal(status, 200);
     assert.equal(body.classification.newChapters.length, 3);
     assert.equal(body.merged.length, 3);
-  });
-
-  it('works for a curated placeholder subject that has no stored syllabus', async () => {
-    const { body: analysis } = await upload(realUrl, await withOutline());
-    const { status, body } = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis });
-    assert.equal(status, 200);
-    // The placeholder's own synthesized chapters are not a merge base: everything is new.
-    assert.equal(body.classification.newChapters.length, 3);
-    assert.equal(body.merged.length, 3);
-    assert.equal(await snapshot(), JSON.stringify([]));
   });
 
   it('works for a Subject id that has no stored syllabus yet', async () => {
@@ -356,8 +349,11 @@ describe('POST /preview-merge', () => {
   });
 
   it('400s when chapters is present but not an array', async () => {
+    const subject = await Subject.create({
+      subjectName: 'Science', subjectCode: 'SCI-10', classId: 'Class 10', board: 'CBSE'
+    });
     const analysis = { chapters: [], file: { url: 'u', fileHash: 'h' } };
-    const res = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis, chapters: 'nope' });
+    const res = await previewMerge({ syllabusId: String(subject._id), analysis, chapters: 'nope' });
     assert.equal(res.status, 400);
     assert.match(res.body.message, /chapters/);
   });
@@ -448,7 +444,10 @@ describe('preview-merge with a folder analysis', () => {
   });
 
   it('accepts an analysis with no top-level file when each chapter carries its own', async () => {
-    const res = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis: folderAnalysis() });
+    const subject = await Subject.create({
+      subjectName: 'Science', subjectCode: 'SCI-10', classId: 'Class 10', board: 'CBSE'
+    });
+    const res = await previewMerge({ syllabusId: String(subject._id), analysis: folderAnalysis() });
     assert.equal(res.status, 200, res.body?.message);
     assert.equal(res.body.merged.length, 1);
     assert.equal(res.body.merged[0].resources[0].url, 'http://x/metals.pdf');
@@ -456,21 +455,27 @@ describe('preview-merge with a folder analysis', () => {
   });
 
   it('accepts a container chapter that has no file at all', async () => {
+    const subject = await Subject.create({
+      subjectName: 'Science', subjectCode: 'SCI-10', classId: 'Class 10', board: 'CBSE'
+    });
     const analysis = folderAnalysis();
     analysis.chapters[0].file = null;
     analysis.chapters[0].topics = [
       { name: 'Properties', file: { url: 'http://x/p.pdf', fileHash: 'h-p', filename: 'p.pdf', pageCount: 4 } }
     ];
-    const res = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis });
+    const res = await previewMerge({ syllabusId: String(subject._id), analysis });
     assert.equal(res.status, 200, res.body?.message);
     assert.deepEqual(res.body.merged[0].resources, []);
     assert.equal(res.body.merged[0].topics[0].resources.length, 1);
   });
 
   it('rejects a chapter whose own file is malformed', async () => {
+    const subject = await Subject.create({
+      subjectName: 'Science', subjectCode: 'SCI-10', classId: 'Class 10', board: 'CBSE'
+    });
     const analysis = folderAnalysis();
     analysis.chapters[0].file = { url: 'http://x/a.pdf' }; // no fileHash
-    const res = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis });
+    const res = await previewMerge({ syllabusId: String(subject._id), analysis });
     assert.equal(res.status, 400);
     assert.match(res.body.message, /file/i);
   });

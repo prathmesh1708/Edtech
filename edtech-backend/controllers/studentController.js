@@ -92,7 +92,7 @@ export const getDashboardData = async (req, res, next) => {
       seen.add(key);
       const scopeKey = `${normBoard(sub.board)}|${normClass(sub.classId) || ''}|${key}`;
       const extChapters = (chaptersMap.get(scopeKey) || []).map(formatExternalChapter);
-      const chapterCount = extChapters.length > 0 ? extChapters.length : 1;
+      const chapterCount = extChapters.length;
       totalChapters += chapterCount;
       subjects.push({
         id: sub._id,
@@ -112,7 +112,7 @@ export const getDashboardData = async (req, res, next) => {
 
     // Calculate dynamic student metrics
     const userStudyHours = req.user?.studyHours !== undefined ? req.user.studyHours : 0.0;
-    const userStreak = req.user?.streak || 1;
+    const userStreak = req.user?.streak ?? 0;
     
     // Class rank: If user has completed chapters/quizzes show rank, otherwise '#--' (Unranked)
     const userClassRank = (overallSyllabusProgress > 0 || userStudyHours > 0) ? '#1' : '#--';

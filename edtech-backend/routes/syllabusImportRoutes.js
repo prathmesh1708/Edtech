@@ -9,7 +9,6 @@ import { classifyImport, applyImport } from '../utils/syllabusImportMerge.js';
 import { buildImportKey, cleanFilenameTitle } from '../utils/chapterStructure.js';
 import Syllabus from '../models/Syllabus.js';
 import Subject from '../models/Subject.js';
-import { resolveCuratedId } from '../controllers/syllabusController.js';
 import mongoose from 'mongoose';
 
 /*
@@ -57,7 +56,6 @@ async function storedChaptersFor(syllabusId) {
   // state). Lean also guarantees nothing here can be .save()d by accident.
   const syllabus = await Syllabus.findById(syllabusId).lean();
   if (syllabus) return syllabus.chapters || [];
-  if (resolveCuratedId(syllabusId)) return [];
   if (!mongoose.isValidObjectId(syllabusId)) return null;
   const subject = await Subject.findOne({ _id: syllabusId, isDeleted: false }).lean();
   return subject ? [] : null;

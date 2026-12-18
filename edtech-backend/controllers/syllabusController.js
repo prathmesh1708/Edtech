@@ -52,69 +52,6 @@ export const subjectRowsFor = async ({ subjectName, board, class: classVal }) =>
 };
 
 /**
- * Placeholder curriculum for a board + class that has no curated rows yet.
- *
- * The generated `_id` encodes board, class and index (`curated-<board>-<class>-<i>`) so
- * that `getSyllabusById` can rebuild exactly this subject instead of falling through to
- * an unrelated one.
- */
-export const buildDefaultSubjects = (nb, nc, boardDisplayName) => {
-  let defaultSubjects;
-  if (nb === 'mp') {
-    defaultSubjects = [
-      { name: 'Mathematics (MPBSE Ganit)', code: `MP-MATH-${nc}`, color: '#4F6EF7', desc: `MP Board Class ${nc} Mathematics curriculum` },
-      { name: 'Science (MPBSE Vigyan)', code: `MP-SCI-${nc}`, color: '#22C55E', desc: `MP Board Class ${nc} Science fundamentals` },
-      { name: 'Social Science (MPBSE Samajik Vigyan)', code: `MP-SST-${nc}`, color: '#F59E0B', desc: 'MP Board History, Geography, Civics and Economics' },
-      { name: 'Hindi (MPBSE Hindi Vishesh)', code: `MP-HIN-${nc}`, color: '#8B5CF6', desc: 'MP Board Hindi Vyakaran, Gadya evam Kavya' },
-      { name: 'English (MPBSE English General)', code: `MP-ENG-${nc}`, color: '#EC4899', desc: 'MP Board English Literature and Grammar' }
-    ];
-  } else if (nb === 'up') {
-    defaultSubjects = [
-      { name: 'Mathematics (UPMSP Ganit)', code: `UP-MATH-${nc}`, color: '#4F6EF7', desc: `UP Board Class ${nc} Mathematics curriculum` },
-      { name: 'Science (UPMSP Vigyan)', code: `UP-SCI-${nc}`, color: '#22C55E', desc: `UP Board Class ${nc} Science fundamentals` },
-      { name: 'Social Science (UPMSP Samajik Vigyan)', code: `UP-SST-${nc}`, color: '#F59E0B', desc: 'UP Board Social Science curriculum' },
-      { name: 'Hindi (UPMSP Hindi)', code: `UP-HIN-${nc}`, color: '#8B5CF6', desc: 'UP Board Hindi Sahitya evam Vyakaran' },
-      { name: 'English (UPMSP English)', code: `UP-ENG-${nc}`, color: '#EC4899', desc: 'UP Board English Literature and Grammar' }
-    ];
-  } else {
-    defaultSubjects = [
-      { name: 'Mathematics', code: `MATH-${nc}`, color: '#4F6EF7', desc: 'Numbers, Algebra, Geometry, and Mensuration' },
-      { name: 'Science', code: `SCI-${nc}`, color: '#22C55E', desc: 'Physics, Chemistry, and Biology fundamentals' },
-      { name: 'English', code: `ENG-${nc}`, color: '#EC4899', desc: 'Grammar, Literature, and Reading Comprehension' },
-      { name: 'Social Studies', code: `SST-${nc}`, color: '#F59E0B', desc: 'History, Geography, and Civics' },
-      { name: 'Hindi', code: `HIN-${nc}`, color: '#8B5CF6', desc: 'Hindi Vyakaran and Sahitya' }
-    ];
-  }
-
-  return defaultSubjects.map((d, i) => ({
-    _id: `curated-${nb}-${nc}-${i}`,
-    board: boardDisplayName,
-    class: nc,
-    subjectName: d.name,
-    subjectCode: d.code,
-    description: `Official ${boardDisplayName} Class ${nc} ${d.name} syllabus. ${d.desc}.`,
-    color: d.color,
-    icon: 'BookOpen',
-    status: 'Published',
-    isPlaceholder: true,
-    chapters: [
-      { title: `Chapter 1: ${d.name} Overview & Foundations`, description: 'Core topics and fundamental concepts', progress: 0 },
-      { title: `Chapter 2: Advanced ${d.name} Practice`, description: 'Exemplar exercises and practice questions', progress: 0 }
-    ],
-    adminCurated: true
-  }));
-};
-
-/** Rebuilds a synthesized subject from a `curated-<board>-<class>-<index>` id. */
-export const resolveCuratedId = (id) => {
-  const m = /^curated-(.+)-(\d{1,2})-(\d+)$/.exec(String(id || ''));
-  if (!m) return null;
-  const [, nb, nc, idx] = m;
-  if (Number(nc) < 1 || Number(nc) > 12) return null;
-  return buildDefaultSubjects(nb, nc, getBoardDisplayName(nb))[Number(idx)] || null;
-};
-
-/**
  * @desc    Get all syllabus items (filtered by board, class, status)
  * @route   GET /api/syllabus
  * @access  Public
@@ -242,43 +179,18 @@ export const getSyllabuses = async (req, res) => {
           price: sub.price ?? 0,
           quarterlyDiscount: sub.quarterlyDiscount ?? 10,
           yearlyDiscount: sub.yearlyDiscount ?? 20,
-          chapters: externalChapters.length > 0
-            ? externalChapters.map(formatExternalChapter)
-            : [{ title: `Chapter 1: ${sub.subjectName} Core Fundamentals`, description: 'Key concepts and topics', progress: 0 }],
+          chapters: externalChapters.map(formatExternalChapter),
           adminCurated: true
         });
       }
     });
 
-    let results = Array.from(subjectMap.values());
-
-    // Fill the rest of the curriculum with placeholders for this exact board + class.
-    // Stored rows always win (they are added to subjectMap first), so persisting one
-    // subject no longer makes the other curated subjects for that class disappear.
-    // Only ever for a class the caller actually asked for, so Class 1 can never be
-    // answered with another class's subjects.
-    if (nc) {
-      buildDefaultSubjects(nb, nc, boardDisplayName).forEach((ph) => {
-        const key = String(ph.subjectName).trim().toLowerCase();
-        if (!subjectMap.has(key) && !hiddenNames.has(key) && !deletedNames.has(key)) {
-          subjectMap.set(key, ph);
-        }
-      });
-      results = Array.from(subjectMap.values());
-    }
+    const results = Array.from(subjectMap.values());
 
     res.json(results);
   } catch (error) {
-    console.warn('MongoDB query failed in getSyllabuses, returning scoped fallback data:', error.message);
-    // With the database unreachable there are no stored rows to return. Send the
-    // generated curriculum outline for the requested board and class, and nothing
-    // at all when the request did not name a class.
-    const nb = normBoard(stateBoard || board);
-    const nc = normClass(classVal);
-    const fallback = nc
-      ? buildDefaultSubjects(nb, nc, getBoardDisplayName(stateBoard || board))
-      : [];
-    res.json(fallback);
+    console.warn('MongoDB query failed in getSyllabuses:', error.message);
+    res.status(503).json({ message: 'Syllabus is temporarily unavailable. Please retry.' });
   }
 };
 
@@ -304,22 +216,6 @@ export const getSyllabusById = async (req, res) => {
       return res.status(404).json({ message: `No syllabus found for id '${id}'.` });
     }
 
-    if (!syllabus) {
-      // A synthesized id carries its own board + class; rebuild that exact subject.
-      const curated = resolveCuratedId(id);
-      if (curated) {
-        const [extCh, mats] = await Promise.all([
-          findChaptersForSubject({ board: curated.board, classVal: curated.class, subjectName: curated.subjectName, includeInactive: isAdmin }),
-          findMaterialsForScope({ board: curated.board, classVal: curated.class, subjectName: curated.subjectName, user: req.user }),
-        ]);
-        if (extCh.length > 0) {
-          curated.chapters = mergeSyllabusAndExternalChapters(curated.chapters, extCh);
-        }
-        curated.materials = mats.map(materialToResource);
-        return res.json(curated);
-      }
-    }
-
     if (syllabus && !isAdmin && syllabus.status === 'Draft') {
       return res.status(404).json({ message: `No syllabus found for id '${id}'.` });
     }
@@ -339,33 +235,7 @@ export const getSyllabusById = async (req, res) => {
           findChaptersForSubject({ board: subjectDoc.board, classVal: subClass, subjectName: subName, includeInactive: isAdmin }),
           findMaterialsForScope({ board: subjectDoc.board, classVal: subClass, subjectName: subName, user: req.user }),
         ]);
-        const chaptersList = extChapters.length > 0
-          ? extChapters.map(formatExternalChapter)
-          : [
-              {
-                _id: `ch-sub-${subjectDoc._id}-1`,
-                title: `Chapter 1: ${subName} Core Fundamentals`,
-                description: 'Key concepts, definition of terms, and foundational theorems',
-                progress: 40,
-                topics: [
-                  { name: 'Core Concepts & Terminology', completed: true },
-                  { name: 'Fundamental Rules & Definitions', completed: false }
-                ],
-                resources: [
-                  { title: `${subName} Core Study Guide (PDF)`, type: 'PDF', url: '#' }
-                ]
-              },
-              {
-                _id: `ch-sub-${subjectDoc._id}-2`,
-                title: `Chapter 2: Advanced ${subName} Practice & Applications`,
-                description: 'Exemplar problems, step-by-step solutions, and exam preparation',
-                progress: 0,
-                topics: [
-                  { name: 'Advanced Problem Solving', completed: false }
-                ],
-                resources: []
-              }
-            ];
+        const chaptersList = extChapters.map(formatExternalChapter);
         syllabus = {
           _id: subjectDoc._id,
           board: subjectDoc.board || 'CBSE',
@@ -404,27 +274,6 @@ export const getSyllabusById = async (req, res) => {
     }
     sObj.chapters = mergeSyllabusAndExternalChapters(sObj.chapters || [], extChapters);
     sObj.materials = mats.map(materialToResource);
-
-    // Ensure chapters is never empty
-    if (!sObj.chapters || sObj.chapters.length === 0) {
-      const subName = sObj.subjectName || 'Subject';
-      sObj.chapters = [
-        {
-          _id: `ch-${sObj._id}-1`,
-          title: `Chapter 1: ${subName} Core Fundamentals`,
-          description: 'Key concepts, rules, and foundational topics',
-          progress: 30,
-          topics: [{ name: 'Introduction & Core Topics', completed: false }]
-        },
-        {
-          _id: `ch-${sObj._id}-2`,
-          title: `Chapter 2: Advanced ${subName} Practice`,
-          description: 'Exemplar exercises and step-by-step problem solving',
-          progress: 0,
-          topics: [{ name: 'Advanced Exercises', completed: false }]
-        }
-      ];
-    }
 
     res.json(sObj);
   } catch (error) {
@@ -476,14 +325,7 @@ export const createSyllabus = async (req, res, next) => {
       color: color || '#4F6EF7',
       icon: icon || 'BookOpen',
       status: status || 'Published',
-      chapters: chapters || [
-        {
-          title: `Chapter 1: ${name} Fundamentals`,
-          description: `Introductory concepts and topics for ${name}`,
-          progress: 0,
-          topics: [{ name: 'Overview & Basics', completed: false }]
-        }
-      ],
+      chapters: Array.isArray(chapters) ? chapters : [],
       createdBy: req.user ? req.user._id : null
     });
 
@@ -542,7 +384,7 @@ export const updateSyllabus = async (req, res, next) => {
       const subjectDoc = mongoose.isValidObjectId(id)
         ? await Subject.findOne({ _id: id, isDeleted: false }).maxTimeMS(3000)
         : null;
-      const base = resolveCuratedId(id) || (subjectDoc && {
+      const base = subjectDoc && {
         board: subjectDoc.board,
         class: subjectDoc.classId,
         subjectName: subjectDoc.subjectName,
@@ -551,7 +393,7 @@ export const updateSyllabus = async (req, res, next) => {
         color: subjectDoc.color,
         status: subjectDoc.status === 'Inactive' ? 'Draft' : 'Published',
         chapters: []
-      });
+      };
       if (!base) {
         return res.status(404).json({ message: `No syllabus found for id '${id}'.` });
       }
@@ -618,40 +460,6 @@ export const updateSyllabus = async (req, res, next) => {
 export const deleteSyllabus = async (req, res, next) => {
   const { id } = req.params;
   try {
-    // A built-in subject is generated for its board and class, not stored, so there is no
-    // row to remove and removing one would not stop the next request conjuring it up
-    // again. The delete is recorded as a tombstone under the same generated id: every read
-    // excludes it, and its name stops this subject being generated for this board and
-    // class. An admin who had edited this built-in has a stored row at this id, so the
-    // tombstone replaces it and those edits go with it. This is permanent by design.
-    const curated = resolveCuratedId(id);
-    if (curated) {
-      const twins = await subjectRowsFor({
-        subjectName: curated.subjectName,
-        board: curated.board,
-        class: curated.class,
-      });
-      await Syllabus.findByIdAndUpdate(
-        id,
-        {
-          board: curated.board,
-          class: curated.class,
-          subjectName: curated.subjectName,
-          subjectCode: curated.subjectCode || '',
-          description: '',
-          chapters: [],
-          // Belt and braces: should any read ever miss the isDeleted filter, a deleted
-          // subject is still hidden from students rather than shown back empty.
-          status: 'Draft',
-          isDeleted: true,
-        },
-        { upsert: true, runValidators: true, setDefaultsOnInsert: true }
-      );
-      // Its Subject Management twin goes too, or the list would show the subject again.
-      await Subject.updateMany({ _id: { $in: twins.map((t) => t._id) } }, { isDeleted: true });
-      return res.json({ message: 'Syllabus item removed successfully', id });
-    }
-
     const syllabus = await Syllabus.findById(id).maxTimeMS(3000);
     if (syllabus) {
       const twins = await subjectRowsFor(syllabus);

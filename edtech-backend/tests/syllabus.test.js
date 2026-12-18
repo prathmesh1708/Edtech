@@ -12,8 +12,6 @@ import syllabusRoutes from '../routes/syllabusRoutes.js';
 import {
   normClass,
   classMatchRegex,
-  buildDefaultSubjects,
-  resolveCuratedId,
 } from '../controllers/syllabusController.js';
 import Syllabus from '../models/Syllabus.js';
 
@@ -128,14 +126,10 @@ describe('GET /api/syllabus?class=', () => {
     }
   });
 
-  it('synthesizes placeholders for the requested class, not Class 10', async () => {
+  it('returns an empty list when no rows exist for the requested class', async () => {
     const { status, body } = await get('/api/syllabus?board=cbse&class=3');
     assert.equal(status, 200);
-    assert.ok(body.length > 0);
-    for (const row of body) {
-      assert.equal(String(row.class), '3');
-      assert.ok(!/-10\b/.test(row.subjectCode || ''), `stale code ${row.subjectCode}`);
-    }
+    assert.deepEqual(body, []);
   });
 });
 
@@ -152,15 +146,9 @@ describe('GET /api/syllabus/:id', () => {
     assert.equal(status, 404);
   });
 
-  it('resolves a synthesized curated id back to its own board and class', async () => {
-    const generated = buildDefaultSubjects('cbse', '1', 'CBSE');
-    const target = generated[1]; // Science
-    const { status, body } = await get(`/api/syllabus/${target._id}`);
-
-    assert.equal(status, 200);
-    assert.equal(String(body.class), '1');
-    assert.equal(body.subjectName, target.subjectName);
-    assert.ok(!/Real Numbers|Polynomials/i.test(JSON.stringify(body.chapters)));
+  it('404s on a legacy curated id when no stored row exists', async () => {
+    const { status } = await get('/api/syllabus/curated-cbse-1-1');
+    assert.equal(status, 404);
   });
 
   it('returns the requested subject, never the first seed entry', async () => {
@@ -172,20 +160,5 @@ describe('GET /api/syllabus/:id', () => {
     assert.equal(status, 200);
     assert.equal(body.subjectName, 'Geography');
     assert.equal(String(body.class), '7');
-  });
-});
-
-describe('resolveCuratedId', () => {
-  it('rejects ids outside classes 1-12', () => {
-    assert.equal(resolveCuratedId('curated-cbse-13-0'), null);
-    assert.equal(resolveCuratedId('curated-cbse-0-0'), null);
-    assert.equal(resolveCuratedId('nonsense'), null);
-  });
-
-  it('round-trips a generated id', () => {
-    const [first] = buildDefaultSubjects('mp', '5', 'MP Board');
-    const resolved = resolveCuratedId(first._id);
-    assert.equal(resolved.subjectName, first.subjectName);
-    assert.equal(String(resolved.class), '5');
   });
 });
