@@ -435,14 +435,59 @@ export async function detectStructure(
   return typeof parsed.runAi === 'function' ? parsed.runAi() : parsed;
 }
 
+/*
+ * Topics of a PDF that is one chapter, read from its own headings.
+ *
+ * The preferred signal is the numbered subsection ("3.1 Rusting"), which is
+ * unambiguous. Failing that, the chapter-level headings AFTER the first are
+ * used: in a single-chapter file the first one is the chapter's own title, and
+ * the rest are its sections set in the same large type. A file with exactly one
+ * level-1 heading and no numbered subsections therefore yields no topics, which
+ * is the honest answer rather than a list of one.
+ */
+const MAX_CHAPTER_TOPICS = 200;
+
+export function topicsFromHeadings(headings, pageCount) {
+  const level2 = headings.filter((h) => h.level === 2);
+  const source = level2.length ? level2 : headings.filter((h) => h.level === 1).slice(1);
+
+  const seen = new Set();
+  const topics = [];
+  for (const h of source) {
+    const name = String(h.title ?? '').trim();
+    const key = normaliseTitle(name);
+    // A running section header repeats on every page it spans; the first
+    // occurrence is the topic and the rest are the same topic seen again.
+    if (!key || seen.has(key)) continue;
+    if (!Number.isInteger(h.page) || h.page < 1 || h.page > pageCount) continue;
+    seen.add(key);
+    topics.push({ name, pageStart: h.page });
+    if (topics.length >= MAX_CHAPTER_TOPICS) break;
+  }
+
+  topics.sort((a, b) => a.pageStart - b.pageStart);
+  // Each topic runs to the page before the next topic that starts later, so two
+  // topics beginning on one page both get that page rather than an empty range.
+  return topics.map((t, i) => {
+    const next = topics.slice(i + 1).find((n) => n.pageStart > t.pageStart);
+    return { ...t, pageEnd: next ? next.pageStart - 1 : pageCount };
+  });
+}
+
 /**
- * Names a one-chapter PDF from its own contents: its first top-level bookmark,
- * else the first chapter-level heading in the top third of page 1, else ''.
- * Unreadable outline or page text only costs the title; an unreadable file
- * rejects with PdfReadError, as in detectStructure.
+ * Reads a one-chapter PDF: its title, and the topics inside it.
+ *
+ * Title: its first top-level bookmark, else the first chapter-level heading in
+ * the top third of page 1, else ''. Topics: that bookmark's children, else the
+ * headings found by scanning the file. Unreadable outline or page text costs
+ * only the title and the topics; an unreadable file rejects with PdfReadError,
+ * as in detectStructure.
+ *
  * @param {Buffer} buffer
  * @param {{ loadDocument?: Function }} [options]
- * @returns {Promise<{ title: string, titleSource: 'outline'|'heading'|'', pageCount: number }>}
+ * @returns {Promise<{ title: string, titleSource: 'outline'|'heading'|'', pageCount: number,
+ *   topics: {name: string, pageStart: number, pageEnd: number}[],
+ *   topicsSource: 'outline'|'headings'|'' }>}
  */
 export async function readChapterTitle(buffer, { loadDocument = defaultLoadDocument } = {}) {
   let timer;
@@ -456,17 +501,56 @@ export async function readChapterTitle(buffer, { loadDocument = defaultLoadDocum
   const read = async () => {
     const pdf = await openDocument(buffer, loadDocument, held);
     const pageCount = pdf.numPages;
-    const outline = await pdf.getOutline().catch(() => null);
-    const bookmark = (outline || []).map((node) => String(node?.title ?? '').trim()).find(Boolean);
-    if (bookmark) return { title: bookmark, titleSource: 'outline', pageCount };
-    try {
-      const pages = await extractPageText({ numPages: 1, getPage: (n) => pdf.getPage(n) });
-      const heading = scanHeadings(pages).find((h) => h.level === 1);
-      if (heading) return { title: heading.title, titleSource: 'heading', pageCount };
-    } catch (err) {
-      console.error('PDF title text extraction failed:', err);
+    // Scanning every page for topics makes the page limit matter here too; a
+    // chapter over it is a book that was never split, which is worth saying.
+    if (pageCount > envInt('PDF_IMPORT_MAX_PAGES', 1500)) {
+      throw new PdfReadError('too-large', `The PDF has ${pageCount} pages, over the import limit`);
     }
-    return { title: '', titleSource: '', pageCount };
+
+    const outline = await pdf.getOutline().catch(() => null);
+    const top = (outline || []).find((node) => String(node?.title ?? '').trim());
+    let title = top ? String(top.title).trim() : '';
+    let titleSource = title ? 'outline' : '';
+    let topics = [];
+    let topicsSource = '';
+
+    if (top?.items?.length) {
+      const resolvePage = await buildPageLookup(pdf, [top]);
+      topics = topicsFromHeadings(
+        top.items
+          .map((child) => ({ title: String(child?.title ?? '').trim(), page: resolvePage(child.dest), level: 2 }))
+          .filter((h) => h.title && h.page != null),
+        pageCount,
+      );
+      if (topics.length) topicsSource = 'outline';
+    }
+
+    // Page text is only needed for what the outline did not answer, and reading
+    // one page is far cheaper than reading the book, so a file that gave up its
+    // topics but not its title pays for page 1 alone.
+    if (!title || !topics.length) {
+      try {
+        const pages = await extractPageText(
+          topics.length ? { numPages: 1, getPage: (n) => pdf.getPage(n) } : pdf,
+        );
+        const headings = scanHeadings(pages);
+        if (!title) {
+          const heading = headings.find((h) => h.level === 1);
+          if (heading) {
+            title = heading.title;
+            titleSource = 'heading';
+          }
+        }
+        if (!topics.length) {
+          topics = topicsFromHeadings(headings, pageCount);
+          if (topics.length) topicsSource = 'headings';
+        }
+      } catch (err) {
+        console.error('PDF title text extraction failed:', err);
+      }
+    }
+
+    return { title, titleSource, pageCount, topics, topicsSource };
   };
   try {
     return await Promise.race([read(), timeout]);

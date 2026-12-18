@@ -115,8 +115,8 @@ export function createSyllabusImportRouter({ detect = detectStructure, readTitle
    * fields `relativePath` and `ordinal`.
    *
    * One PDF, one chapter. Used by the folder import, where the admin has already
-   * split the book and each file IS a chapter — so there is no page range to find,
-   * only a title to read. Side-effect-free with respect to syllabus data, like
+   * split the book and each file IS a chapter — so there is no chapter page range
+   * to find, only a title to read and the chapter's own topics to scan for. Side-effect-free with respect to syllabus data, like
    * /analyze: it stores the file and reads it, and touches no database.
    *
    * `ordinal` is always 0 in the import key: each file has its own hash, so two
@@ -148,6 +148,11 @@ export function createSyllabusImportRouter({ detect = detectStructure, readTitle
         return res.json({
           title,
           titleSource,
+          // Topics read out of this chapter's own pages. Page ranges are
+          // relative to THIS file, which is the whole chapter, so they are a
+          // valid slice for the resource the merge builds.
+          topics: read.topics || [],
+          topicsSource: read.topicsSource || '',
           relativePath: String(req.body?.relativePath || req.file.originalname),
           importKey: buildImportKey(fileHash, title, 0),
           file: {

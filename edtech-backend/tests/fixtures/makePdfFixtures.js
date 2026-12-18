@@ -111,3 +111,26 @@ export async function withHeadingNoOutline() {
   }
   return Buffer.from(await doc.save());
 }
+
+// One chapter split into numbered sections: the shape a folder import meets
+// when the admin has already cut the book into per-chapter PDFs.
+export async function chapterWithSections() {
+  const doc = await blankPdf(6);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const pages = doc.getPages();
+  pages[0].drawText('Metals and Non-metals', { x: 20, y: 360, size: 20, font });
+  const sections = [
+    [1, '3.1 Physical Properties'],
+    [3, '3.2 Chemical Properties'],
+    [5, '3.3 Corrosion'],
+  ];
+  for (const [index, title] of sections) {
+    pages[index].drawText(title, { x: 20, y: 360, size: 10, font });
+  }
+  for (const page of pages) {
+    for (let i = 0; i < 6; i += 1) {
+      page.drawText(`Body line ${i + 1} about the properties of metals.`, { x: 20, y: 300 - i * 20, size: 10, font });
+    }
+  }
+  return Buffer.from(await doc.save());
+}

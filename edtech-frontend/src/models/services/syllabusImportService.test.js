@@ -233,3 +233,68 @@ describe('analyzeFolder', () => {
     assert.ok(analysis.warnings.some((w) => /skipped/i.test(w)));
   });
 });
+
+describe('analyzeFolder topics inside a chapter PDF', () => {
+  const withTopics = (name, topics) => ({
+    data: {
+      title: name.replace(/\.pdf$/, ''),
+      titleSource: 'heading',
+      topics,
+      topicsSource: topics.length ? 'headings' : '',
+      relativePath: `sci/${name}`,
+      importKey: `key-${name}`,
+      file: { url: `http://x/${name}`, filename: name, fileHash: `hash-${name}`, pageCount: 9 }
+    }
+  });
+
+  it("uses a flat chapter PDF's own sections as its topics, pointing at that file", async () => {
+    const http = fakeHttp(async (_u, body) => {
+      const name = body.get('relativePath').split('/').pop();
+      return withTopics(
+        name,
+        name === '01.pdf'
+          ? [
+              { name: '1.1 Alpha', pageStart: 2, pageEnd: 4 },
+              { name: '1.2 Beta', pageStart: 5, pageEnd: 9 }
+            ]
+          : []
+      );
+    });
+    const svc = createSyllabusImportService(http);
+
+    const analysis = await svc.analyzeFolder([pdf('sci/01.pdf'), pdf('sci/02.pdf')]);
+
+    assert.deepEqual(analysis.chapters[0].topics, [
+      { name: '1.1 Alpha', pageStart: 2, pageEnd: 4, file: analysis.chapters[0].file },
+      { name: '1.2 Beta', pageStart: 5, pageEnd: 9, file: analysis.chapters[0].file }
+    ]);
+    // Each topic slices its OWN chapter's PDF, never a neighbour's.
+    assert.equal(analysis.chapters[0].topics[0].file.url, 'http://x/01.pdf');
+    assert.deepEqual(analysis.chapters[1].topics, []);
+  });
+
+  it('prefers sub-folder topic PDFs over sections read inside the chapter file', async () => {
+    const http = fakeHttp(async (_u, body) => {
+      const name = body.get('relativePath').split('/').pop();
+      return withTopics(name, [{ name: 'Ignored inner section', pageStart: 1, pageEnd: 2 }]);
+    });
+    const svc = createSyllabusImportService(http);
+
+    const analysis = await svc.analyzeFolder([pdf('sci/Heat/Heat.pdf'), pdf('sci/Heat/Conduction.pdf')]);
+
+    assert.deepEqual(analysis.chapters[0].topics.map((t) => t.name), ['Conduction']);
+  });
+
+  it('a container chapter with no PDF of its own still has no inner topics', async () => {
+    const http = fakeHttp(async (_u, body) => {
+      const name = body.get('relativePath').split('/').pop();
+      return withTopics(name, [{ name: '1.1 Alpha', pageStart: 1, pageEnd: 2 }]);
+    });
+    const svc = createSyllabusImportService(http);
+
+    const analysis = await svc.analyzeFolder([pdf('sci/Heat/Conduction.pdf')]);
+
+    assert.equal(analysis.chapters[0].file, null);
+    assert.deepEqual(analysis.chapters[0].topics.map((t) => t.name), ['Conduction']);
+  });
+});

@@ -24,12 +24,14 @@ describe('describeSource', () => {
 
 describe('topics text', () => {
   it('round-trips names and keeps page numbers for unchanged names', () => {
-    const topics = [{ name: 'A', pageStart: 3 }, { name: 'B', pageStart: 5 }];
+    // pageEnd rides along with pageStart: a topic detected inside a chapter PDF
+    // is a page range in that file, and renaming a neighbour must not flatten it.
+    const topics = [{ name: 'A', pageStart: 3, pageEnd: 4 }, { name: 'B', pageStart: 5 }];
     assert.equal(topicsToText(topics), 'A\nB');
     assert.deepEqual(topicsFromText('A\n  B  \n\nC', topics), [
-      { name: 'A', pageStart: 3 },
-      { name: 'B', pageStart: 5 },
-      { name: 'C', pageStart: null }
+      { name: 'A', pageStart: 3, pageEnd: 4 },
+      { name: 'B', pageStart: 5, pageEnd: null },
+      { name: 'C', pageStart: null, pageEnd: null }
     ]);
   });
 });
@@ -62,7 +64,7 @@ describe('buildEditedAnalysis', () => {
     assert.equal(out.chapters.length, 1);
     assert.deepEqual(out.chapters[0], {
       title: 'Uno', pageStart: 2, pageEnd: 9, importKey: 'k1',
-      topics: [{ name: 'a', pageStart: 1 }, { name: 'b', pageStart: null }]
+      topics: [{ name: 'a', pageStart: 1, pageEnd: null }, { name: 'b', pageStart: null, pageEnd: null }]
     });
     assert.equal(out.file, analysis.file);
     assert.equal(analysis.chapters[0].title, 'One');

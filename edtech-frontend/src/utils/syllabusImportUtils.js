@@ -38,7 +38,10 @@ export const topicsFromText = (text, originalTopics = []) => {
   // a PDF; rebuilding the list from the textarea without it meant that editing one
   // topic's name silently dropped every topic's file in that chapter.
   const kept = new Map(
-    (originalTopics || []).map((t) => [t.name, { pageStart: t.pageStart ?? null, file: t.file ?? null }])
+    (originalTopics || []).map((t) => [
+      t.name,
+      { pageStart: t.pageStart ?? null, pageEnd: t.pageEnd ?? null, file: t.file ?? null }
+    ])
   );
   return String(text || '')
     .split('\n')
@@ -49,6 +52,7 @@ export const topicsFromText = (text, originalTopics = []) => {
       return {
         name,
         pageStart: previous?.pageStart ?? null,
+        pageEnd: previous?.pageEnd ?? null,
         ...(previous?.file ? { file: previous.file } : {})
       };
     });

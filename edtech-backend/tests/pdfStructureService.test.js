@@ -1,8 +1,8 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectStructure, readChapterTitle, PdfReadError } from '../services/pdfStructureService.js';
+import { detectStructure, readChapterTitle, topicsFromHeadings, PdfReadError } from '../services/pdfStructureService.js';
 import { GeminiError } from '../services/geminiService.js';
-import { withOutline, withTocNoOutline, withHeadingNoOutline, plain, empty } from './fixtures/makePdfFixtures.js';
+import { withOutline, withTocNoOutline, withHeadingNoOutline, chapterWithSections, plain, empty } from './fixtures/makePdfFixtures.js';
 
 afterEach(() => {
   delete process.env.PDF_IMPORT_MAX_PAGES;
@@ -431,17 +431,21 @@ test('a single outline chapter is replaced when the AI finds two or more', async
 
 test('readChapterTitle prefers the first top-level bookmark', async () => {
   const result = await readChapterTitle(await withOutline());
-  assert.deepEqual(result, { title: 'Chapter 1: Real Numbers', titleSource: 'outline', pageCount: 40 });
+  assert.equal(result.title, 'Chapter 1: Real Numbers');
+  assert.equal(result.titleSource, 'outline');
+  assert.equal(result.pageCount, 40);
 });
 
 test('readChapterTitle falls back to the largest heading on page 1', async () => {
   const result = await readChapterTitle(await withHeadingNoOutline());
-  assert.deepEqual(result, { title: 'Metals and Non-metals', titleSource: 'heading', pageCount: 3 });
+  assert.equal(result.title, 'Metals and Non-metals');
+  assert.equal(result.titleSource, 'heading');
+  assert.equal(result.pageCount, 3);
 });
 
 test('readChapterTitle returns an empty title for a PDF with no text and no outline', async () => {
   const result = await readChapterTitle(await empty());
-  assert.deepEqual(result, { title: '', titleSource: '', pageCount: 1 });
+  assert.deepEqual(result, { title: '', titleSource: '', pageCount: 1, topics: [], topicsSource: '' });
 });
 
 test('readChapterTitle rejects a password-protected file with PdfReadError', async () => {
@@ -468,4 +472,51 @@ test('readChapterTitle destroys the document on success and failure', async () =
   });
   await assert.rejects(readChapterTitle(Buffer.from('x'), { loadDocument }), (e) => e.reason === 'corrupt');
   assert.equal(state.destroyed, 1);
+});
+
+test("readChapterTitle reads a chapter's topics from its bookmark children", async () => {
+  const result = await readChapterTitle(await withOutline());
+  assert.equal(result.topicsSource, 'outline');
+  assert.deepEqual(result.topics, [
+    { name: 'Euclid division lemma', pageStart: 3, pageEnd: 7 },
+    { name: 'Fundamental theorem of arithmetic', pageStart: 8, pageEnd: 40 },
+  ]);
+});
+
+test('readChapterTitle scans numbered sections when there is no outline', async () => {
+  const result = await readChapterTitle(await chapterWithSections());
+  assert.equal(result.title, 'Metals and Non-metals');
+  assert.equal(result.topicsSource, 'headings');
+  assert.deepEqual(result.topics, [
+    { name: '3.1 Physical Properties', pageStart: 2, pageEnd: 3 },
+    { name: '3.2 Chemical Properties', pageStart: 4, pageEnd: 5 },
+    { name: '3.3 Corrosion', pageStart: 6, pageEnd: 6 },
+  ]);
+});
+
+test('readChapterTitle returns no topics for a chapter with only its own title', async () => {
+  const result = await readChapterTitle(await withHeadingNoOutline());
+  assert.deepEqual(result.topics, []);
+  assert.equal(result.topicsSource, '');
+});
+
+test('topicsFromHeadings drops a repeated running header and keeps the first page', () => {
+  const topics = topicsFromHeadings(
+    [
+      { title: 'Chapter', page: 1, level: 1 },
+      { title: '2.1 Alpha', page: 2, level: 2 },
+      { title: '2.1 Alpha', page: 3, level: 2 },
+      { title: '2.2 Beta', page: 4, level: 2 },
+    ],
+    6,
+  );
+  assert.deepEqual(topics, [
+    { name: '2.1 Alpha', pageStart: 2, pageEnd: 3 },
+    { name: '2.2 Beta', pageStart: 4, pageEnd: 6 },
+  ]);
+});
+
+test('topicsFromHeadings ignores a topic whose page is outside the file', () => {
+  const topics = topicsFromHeadings([{ title: '1.1 A', page: 99, level: 2 }], 5);
+  assert.deepEqual(topics, []);
 });

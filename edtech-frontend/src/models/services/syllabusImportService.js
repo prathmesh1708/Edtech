@@ -120,6 +120,20 @@ export const createSyllabusImportService = (http) => {
         // A chapter whose own PDF failed, with no topics either, has nothing left.
         if (!own && topics.length === 0 && chapter.file) continue;
 
+        // A flat folder has no sub-folder to give topics, so the chapter's own
+        // document is asked for them: the server scans it and returns page
+        // ranges within that file. Sub-folder topics win when both exist — the
+        // admin split those files deliberately, and each has its own PDF.
+        const inner =
+          topics.length === 0 && own?.topics?.length
+            ? own.topics.map((t) => ({
+                name: t.name,
+                pageStart: t.pageStart,
+                pageEnd: t.pageEnd,
+                file: own.file
+              }))
+            : topics;
+
         chapters.push({
           // A container chapter has no document of its own for the server to read,
           // so its folder name stands in verbatim and the panel flags it as unread.
@@ -129,7 +143,7 @@ export const createSyllabusImportService = (http) => {
           pageStart: null,
           pageEnd: null,
           file: own ? own.file : null,
-          topics
+          topics: inner
         });
       }
 
