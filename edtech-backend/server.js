@@ -2,6 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
 import connectDB from './config/db.js';
+import { mountBodyParsers } from './config/bodyParsers.js';
 import authRoutes from './routes/authRoutes.js';
 import syllabusRoutes from './routes/syllabusRoutes.js';
 import syllabusImportRoutes from './routes/syllabusImportRoutes.js';
@@ -64,10 +65,9 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-// AI chat accepts a photo or voice recording as base64, so it needs a larger body
-// limit than the 100 KB default. Registered first; the global parser below then skips it.
-app.use('/api/ai', express.json({ limit: '10mb' }));
-app.use(express.json());
+// Body parsing, including the two routes whose payloads exceed the 100 KB default
+// (see config/bodyParsers.js). Kept there so its tests run the real configuration.
+mountBodyParsers(app);
 
 // Main server status route
 app.get('/', (req, res) => {
