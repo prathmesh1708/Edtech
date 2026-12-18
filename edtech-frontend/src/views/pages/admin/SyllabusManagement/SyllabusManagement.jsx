@@ -911,6 +911,7 @@ const SyllabusManagement = () => {
                   <ImportFromPdfPanel
                     key={importAnalysis.file?.fileHash}
                     syllabusId={editingId}
+                    chapters={formData.chapters}
                     analysis={importAnalysis}
                     onApply={handleApplyImport}
                     onCancel={() => setImportAnalysis(null)}

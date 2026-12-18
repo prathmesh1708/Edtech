@@ -7,6 +7,9 @@ import { pdfOnlyUpload, publicUrl, UPLOAD_DIR } from './uploadRoutes.js';
 import { detectStructure, PdfReadError } from '../services/pdfStructureService.js';
 import { classifyImport, applyImport } from '../utils/syllabusImportMerge.js';
 import Syllabus from '../models/Syllabus.js';
+import Subject from '../models/Subject.js';
+import { resolveCuratedId } from '../controllers/syllabusController.js';
+import mongoose from 'mongoose';
 
 /*
  * Both endpoints here are side-effect-free with respect to syllabus data:
@@ -26,6 +29,38 @@ const READ_ERROR_MESSAGES = {
   timeout: () =>
     'Reading this PDF took too long. Try again, or upload a smaller or simpler file.'
 };
+
+/*
+ * The merge base for a caller that sent no `chapters` of its own.
+ *
+ * Returns the stored chapters, or `[]` for a subject the admin can legitimately be
+ * editing that has no stored `Syllabus` document yet — a synthesized placeholder
+ * ('curated-<board>-<class>-<n>', padded into the admin list by `getSyllabuses`) or
+ * a subject that so far exists only in Subject Management. `updateSyllabus` accepts
+ * both of those ids and creates the document on first save, so 404-ing here after a
+ * large upload and a parse — the panel's "Syllabus not found." with Apply disabled —
+ * would turn a working subject into a dead end whose only workaround (press Save
+ * once, then import) is undiscoverable.
+ *
+ * `[]`, not the placeholder's synthesized chapters: every detected chapter then
+ * classifies as NEW, which is both correct and the safe side of the no-overwrite
+ * guarantee.
+ *
+ * `null` means the id resolves to nothing at all — the only genuine 404.
+ */
+async function storedChaptersFor(syllabusId) {
+  // Syllabus _id is a string (`sys-…`), not an ObjectId, so any string is a legal id.
+  if (typeof syllabusId !== 'string' || !syllabusId) return null;
+  // .lean(): the merge spreads and deep-compares chapters, so it needs plain
+  // objects, not hydrated subdocuments (getters, ObjectId wrappers, internal
+  // state). Lean also guarantees nothing here can be .save()d by accident.
+  const syllabus = await Syllabus.findById(syllabusId).lean();
+  if (syllabus) return syllabus.chapters || [];
+  if (resolveCuratedId(syllabusId)) return [];
+  if (!mongoose.isValidObjectId(syllabusId)) return null;
+  const subject = await Subject.findOne({ _id: syllabusId, isDeleted: false }).lean();
+  return subject ? [] : null;
+}
 
 export const readErrorMessage = (reason) =>
   (READ_ERROR_MESSAGES[reason] || READ_ERROR_MESSAGES.corrupt)();
@@ -74,10 +109,10 @@ export function createSyllabusImportRouter({ detect = detectStructure } = {}) {
     });
   });
 
-  // POST /api/syllabus-import/preview-merge — { syllabusId, analysis, removeMissingKeys? }
+  // POST /api/syllabus-import/preview-merge — { syllabusId, analysis, chapters?, removeMissingKeys? }
   router.post('/preview-merge', ...adminOnly, async (req, res) => {
     try {
-      const { syllabusId, analysis, removeMissingKeys = [] } = req.body || {};
+      const { syllabusId, analysis, chapters: formChapters, removeMissingKeys = [] } = req.body || {};
       if (!analysis || !Array.isArray(analysis.chapters)) {
         return res.status(400).json({ message: 'An analysis with chapters is required.' });
       }
@@ -88,17 +123,15 @@ export function createSyllabusImportRouter({ detect = detectStructure } = {}) {
       if (!Array.isArray(removeMissingKeys)) {
         return res.status(400).json({ message: 'removeMissingKeys must be an array.' });
       }
-      // Syllabus _id is a string (`sys-…`), not an ObjectId, so any string is a legal id.
-      if (typeof syllabusId !== 'string' || !syllabusId) {
-        return res.status(404).json({ message: 'Syllabus not found.' });
+      if (formChapters != null && !Array.isArray(formChapters)) {
+        return res.status(400).json({ message: 'chapters must be an array.' });
       }
-      // .lean(): the merge spreads and deep-compares chapters, so it needs plain
-      // objects, not hydrated subdocuments (getters, ObjectId wrappers, internal
-      // state). Lean also guarantees nothing here can be .save()d by accident.
-      const syllabus = await Syllabus.findById(syllabusId).lean();
-      if (!syllabus) return res.status(404).json({ message: 'Syllabus not found.' });
 
-      const chapters = syllabus.chapters || [];
+      const chapters = Array.isArray(formChapters)
+        ? formChapters
+        : await storedChaptersFor(syllabusId);
+      if (chapters === null) return res.status(404).json({ message: 'Syllabus not found.' });
+
       res.json({
         classification: classifyImport(chapters, analysis),
         merged: applyImport(chapters, analysis, { file: analysis.file, removeMissingKeys })

@@ -81,6 +81,26 @@ describe('previewMerge', () => {
     assert.deepEqual(http.calls[0][1].removeMissingKeys, []);
   });
 
+  it('forwards the form chapters as the merge base when given', async () => {
+    const http = fakeHttp(() => ({ data: {} }));
+    const chapters = [{ title: 'Typed by hand', topics: [] }];
+    await createSyllabusImportService(http).previewMerge('sys-1', {}, [], chapters);
+    assert.deepEqual(http.calls[0][1].chapters, chapters);
+  });
+
+  // An empty form still has to win over the stored document, so [] is sent, not dropped.
+  it('forwards an empty chapters array rather than omitting it', async () => {
+    const http = fakeHttp(() => ({ data: {} }));
+    await createSyllabusImportService(http).previewMerge('sys-1', {}, [], []);
+    assert.deepEqual(http.calls[0][1].chapters, []);
+  });
+
+  it('omits chapters entirely when none are given', async () => {
+    const http = fakeHttp(() => ({ data: {} }));
+    await createSyllabusImportService(http).previewMerge('sys-1', {});
+    assert.ok(!('chapters' in http.calls[0][1]));
+  });
+
   it('surfaces the server message on failure', async () => {
     const http = fakeHttp(() => {
       const err = new Error('x');

@@ -15,6 +15,7 @@ import { UPLOAD_DIR } from '../routes/uploadRoutes.js';
 import { PdfReadError } from '../services/pdfStructureService.js';
 import { buildMatchKey } from '../utils/chapterStructure.js';
 import Syllabus from '../models/Syllabus.js';
+import Subject from '../models/Subject.js';
 import Admin from '../models/Admin.js';
 import User from '../models/User.js';
 import { withOutline } from './fixtures/makePdfFixtures.js';
@@ -72,6 +73,7 @@ after(async () => {
 
 beforeEach(async () => {
   await Syllabus.deleteMany({});
+  await Subject.deleteMany({});
 });
 
 const upload = async (base, bytes, { token = adminToken, type = 'application/pdf', name = 'book.pdf' } = {}) => {
@@ -275,6 +277,71 @@ describe('POST /preview-merge', () => {
     assert.equal((await previewMerge({ syllabusId: String(syllabus._id) })).status, 400);
     assert.equal((await previewMerge({ syllabusId: String(syllabus._id), analysis: { chapters: [] } }, null)).status, 401);
     assert.equal((await previewMerge({ syllabusId: String(syllabus._id), analysis: { chapters: [] } }, studentToken)).status, 403);
+  });
+
+  // --- the form's chapters as the merge base -------------------------------
+  //
+  // The panel sends the chapters currently in the admin's form. That is what spec
+  // §5 says the merge is computed against, and it is also what makes the route
+  // work for a subject that has no stored Syllabus document yet (a synthesized
+  // 'curated-…' placeholder, or a Subject that so far exists only in Subject
+  // Management) — ids the form legitimately carries and `updateSyllabus` accepts.
+
+  it('merges against the chapters in the body instead of the stored document', async () => {
+    const { syllabus, analysis } = await seedImported();
+    // An unsaved chapter the admin typed and has not pressed Save on yet.
+    const unsaved = [{ ...handMade, title: 'Typed just now, never saved' }];
+    const { status, body } = await previewMerge({
+      syllabusId: String(syllabus._id),
+      analysis,
+      chapters: unsaved
+    });
+    assert.equal(status, 200);
+    // The unsaved chapter survives...
+    assert.ok(body.merged.some((c) => c.title === 'Typed just now, never saved'));
+    // ...and the stored chapters, which are NOT the base, are not what was classified.
+    assert.equal(body.classification.untouched.length, 1);
+    assert.equal(body.classification.updates.length, 0);
+    assert.equal(body.classification.newChapters.length, 3);
+  });
+
+  it('accepts an empty chapters array and never loads the syllabus', async () => {
+    const { body: analysis } = await upload(realUrl, await withOutline());
+    const { status, body } = await previewMerge({
+      syllabusId: 'curated-cbse-10-1',
+      analysis,
+      chapters: []
+    });
+    assert.equal(status, 200);
+    assert.equal(body.classification.newChapters.length, 3);
+    assert.equal(body.merged.length, 3);
+  });
+
+  it('works for a curated placeholder subject that has no stored syllabus', async () => {
+    const { body: analysis } = await upload(realUrl, await withOutline());
+    const { status, body } = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis });
+    assert.equal(status, 200);
+    // The placeholder's own synthesized chapters are not a merge base: everything is new.
+    assert.equal(body.classification.newChapters.length, 3);
+    assert.equal(body.merged.length, 3);
+    assert.equal(await snapshot(), JSON.stringify([]));
+  });
+
+  it('works for a Subject id that has no stored syllabus yet', async () => {
+    const subject = await Subject.create({
+      subjectName: 'Science', subjectCode: 'SCI-10', classId: 'Class 10', board: 'CBSE'
+    });
+    const { body: analysis } = await upload(realUrl, await withOutline());
+    const { status, body } = await previewMerge({ syllabusId: String(subject._id), analysis });
+    assert.equal(status, 200);
+    assert.equal(body.merged.length, 3);
+  });
+
+  it('400s when chapters is present but not an array', async () => {
+    const analysis = { chapters: [], file: { url: 'u', fileHash: 'h' } };
+    const res = await previewMerge({ syllabusId: 'curated-cbse-10-1', analysis, chapters: 'nope' });
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /chapters/);
   });
 
   it('400s, not 500, when analysis.file is missing but chapters are present', async () => {

@@ -56,7 +56,10 @@ const s = {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const ImportFromPdfPanel = ({ syllabusId, analysis, onApply, onCancel }) => {
+// `chapters` is the merge base: the chapters in the form right now, unsaved edits
+// included. Spec §5 computes the merge "against what is already in the form", and
+// sending them means Apply can no longer discard an edit the admin has not saved.
+const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel }) => {
   const [classification, setClassification] = useState(null);
   const [loading, setLoading] = useState(true);
   const [applying, setApplying] = useState(false);
@@ -70,11 +73,16 @@ const ImportFromPdfPanel = ({ syllabusId, analysis, onApply, onCancel }) => {
 
   useEffect(() => {
     let cancelled = false;
-    previewMerge(syllabusId, analysis, [])
+    previewMerge(syllabusId, analysis, [], chapters)
       .then((res) => { if (!cancelled) setClassification(res.classification); })
       .catch((e) => { if (!cancelled) setError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
+    // `chapters` is deliberately not a dependency: the classification is a snapshot
+    // taken when the panel opens, and re-running it on every keystroke in the form
+    // behind the panel would reset the admin's ticks and edits mid-review. Apply
+    // re-reads the prop as it stands at the moment it is pressed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syllabusId, analysis]);
 
   const source = describeSource(analysis.detectedBy, analysis.confidence);
@@ -114,7 +122,7 @@ const ImportFromPdfPanel = ({ syllabusId, analysis, onApply, onCancel }) => {
       const keys = (classification?.missing || [])
         .map((c) => c.source?.importKey)
         .filter((k) => k && removeMissing.has(k));
-      const { merged } = await previewMerge(syllabusId, edited, keys);
+      const { merged } = await previewMerge(syllabusId, edited, keys, chapters);
       onApply(merged); // fills the form in memory only; Save is still the admin's call
     } catch (e) {
       setError(e.message);
@@ -206,9 +214,6 @@ const ImportFromPdfPanel = ({ syllabusId, analysis, onApply, onCancel }) => {
       {(analysis.warnings || []).map((w, i) => <p key={i} style={s.caution}>{w}</p>)}
       <p style={s.reassure}>
         Nothing is saved until you click Apply here and then Save on the subject. Cancel discards this import.
-      </p>
-      <p style={s.meta}>
-        Compared with the last saved version of this subject, so any unsaved edits to its chapters are replaced when you Apply.
       </p>
 
       {error && (

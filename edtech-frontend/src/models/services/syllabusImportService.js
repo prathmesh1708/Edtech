@@ -38,9 +38,24 @@ export const createSyllabusImportService = (http) => {
       });
     },
 
-    /** @returns {Promise<{classification: object, merged: object[]}>} */
-    previewMerge(syllabusId, analysis, removeMissingKeys = []) {
-      return call('/syllabus-import/preview-merge', { syllabusId, analysis, removeMissingKeys });
+    /**
+     * `chapters` is the merge base: the chapters currently in the admin's form,
+     * unsaved edits included (spec §5 — "against what is already in the form").
+     * Sent, the server does not load the stored document at all, so the preview
+     * matches what the admin is looking at and a subject with no stored syllabus
+     * yet (a built-in placeholder) imports like any other. Omitted, the server
+     * falls back to the stored document.
+     *
+     * @returns {Promise<{classification: object, merged: object[]}>}
+     */
+    previewMerge(syllabusId, analysis, removeMissingKeys = [], chapters) {
+      return call('/syllabus-import/preview-merge', {
+        syllabusId,
+        analysis,
+        removeMissingKeys,
+        // `[]` is meaningful (an empty form), so only a missing value is omitted.
+        ...(Array.isArray(chapters) ? { chapters } : {})
+      });
     }
   };
 };
