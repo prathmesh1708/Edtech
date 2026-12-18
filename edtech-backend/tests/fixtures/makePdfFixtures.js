@@ -98,3 +98,16 @@ export async function withTocNoOutline() {
   });
   return Buffer.from(await doc.save());
 }
+
+// 3 pages, no outline. Page 1 has one large heading near the top and smaller
+// body text beneath it.
+export async function withHeadingNoOutline() {
+  const doc = await blankPdf(3);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const [first] = doc.getPages();
+  first.drawText('Metals and Non-metals', { x: 20, y: 360, size: 20, font });
+  for (let i = 0; i < 6; i += 1) {
+    first.drawText(`Body line ${i + 1} about the properties of metals.`, { x: 20, y: 300 - i * 20, size: 10, font });
+  }
+  return Buffer.from(await doc.save());
+}

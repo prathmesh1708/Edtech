@@ -6,6 +6,7 @@ import {
   buildMatchKey,
   computePageRanges,
   outlineToChapters,
+  cleanFilenameTitle,
 } from '../utils/chapterStructure.js';
 
 test('normaliseTitle makes editions of the same chapter identical', () => {
@@ -146,4 +147,13 @@ test('outlineToChapters survives null nodes and blank titles', () => {
   assert.equal(out[0].title, 'Spaced  Out');
   assert.equal(out[1].title, '');
   assert.deepEqual(out[1].topics, [{ name: '', pageStart: 3 }]);
+});
+
+test('cleanFilenameTitle turns a filename into a display title', () => {
+  assert.equal(cleanFilenameTitle('01-chemical-reactions.pdf'), 'Chemical Reactions');
+  assert.equal(cleanFilenameTitle('02_acids_bases_and_salts.pdf'), 'Acids Bases And Salts');
+  assert.equal(cleanFilenameTitle('10 metals.pdf'), 'Metals');
+  assert.equal(cleanFilenameTitle('metals.pdf'), 'Metals');
+  assert.equal(cleanFilenameTitle('03.pdf'), '03');
+  assert.equal(cleanFilenameTitle(''), '');
 });
