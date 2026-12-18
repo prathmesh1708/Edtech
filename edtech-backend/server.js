@@ -103,8 +103,41 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5001;
 
+// Optional integrations are configured purely through .env, which is git-ignored and
+// therefore absent on a fresh deploy. scripts/check-env.js covers `npm start`/`npm run dev`,
+// but production runs `node server.js` directly (pm2), so that check never fires there and a
+// missing key shows up only as a 503 on one page. Report the state at boot, on every launch path.
+const reportIntegrations = () => {
+  const isHttps = (value) => {
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  };
+
+  const off = [];
+  const dikshaBase = (process.env.DIKSHA_API_BASE_URL || '').trim();
+  if (!dikshaBase) {
+    off.push('DIKSHA library OFF: DIKSHA_API_BASE_URL is not set (set it to https://diksha.gov.in)');
+  } else if (!isHttps(dikshaBase)) {
+    off.push(`DIKSHA library OFF: DIKSHA_API_BASE_URL is not a valid https URL (got "${dikshaBase}")`);
+  }
+  if (!(process.env.GEMINI_API_KEY || '').trim()) {
+    off.push('AI tutor OFF: GEMINI_API_KEY is not set');
+  }
+
+  if (off.length) {
+    console.warn(
+      ['', '--- Optional integrations not configured ---', ...off.map((line) => `  ${line}`), '']
+        .join('\n')
+    );
+  }
+};
+
 dbReady.finally(() => {
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+    reportIntegrations();
   });
 });
