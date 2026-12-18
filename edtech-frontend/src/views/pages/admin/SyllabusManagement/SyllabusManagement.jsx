@@ -10,7 +10,7 @@ import Badge from '../../../components/common/Badge/Badge';
 import { detectProvider, toEmbedUrl } from '../../../../utils/resourceUtils';
 import { toFormChapter, cleanChaptersForSave } from '../../../../utils/syllabusChapterForm';
 import { uploadResourceFile, UPLOAD_ACCEPT, MAX_UPLOAD_MB } from '../../../../models/services/uploadService';
-import { analyzePdf } from '../../../../models/services/syllabusImportService';
+import { analyzePdf, analyzeFolder } from '../../../../models/services/syllabusImportService';
 import ImportFromPdfPanel from './ImportFromPdfPanel';
 
 const COLOR_OPTIONS = [
@@ -331,6 +331,13 @@ const SyllabusManagement = () => {
   // PDF import: the analysis awaiting review, and the picker/progress state.
   const [importAnalysis, setImportAnalysis] = useState(null);
   const [importProgress, setImportProgress] = useState(null);
+  const [importStatus, setImportStatus] = useState('');
+  const [importChoiceOpen, setImportChoiceOpen] = useState(false);
+  const importFolderRef = useRef(null);
+  // Not every browser can pick a directory; offering a dead button is worse than
+  // offering only the one that works.
+  const canPickFolder = typeof document !== 'undefined'
+    && 'webkitdirectory' in document.createElement('input');
   const importInputRef = useRef(null);
   // Bumped whenever the modal closes or switches subject, so an upload that resolves
   // afterwards is discarded instead of landing on the wrong subject.
@@ -403,9 +410,41 @@ const SyllabusManagement = () => {
     setIsModalOpen(true);
   };
 
+  const handleImportFolderChosen = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = ''; // so picking the same folder again re-runs the import
+    setImportChoiceOpen(false);
+    if (!files.length) return;
+
+    const oversized = files.find((f) => f.size > MAX_UPLOAD_MB * 1024 * 1024);
+    if (oversized) {
+      toast?.error?.(`${oversized.name} is larger than ${MAX_UPLOAD_MB} MB.`);
+      return;
+    }
+
+    const session = importSessionRef.current;
+    setImportProgress(0);
+    try {
+      const result = await analyzeFolder(files, {
+        onFileStart: ({ name, done, total }) => {
+          if (session !== importSessionRef.current) return;
+          setImportStatus(`Reading ${done + 1} of ${total} — ${name}`);
+          setImportProgress(total ? Math.round((done * 100) / total) : 0);
+        }
+      });
+      if (session === importSessionRef.current) setImportAnalysis(result);
+    } catch (err) {
+      if (session === importSessionRef.current) toast?.error?.(err.message);
+    } finally {
+      setImportProgress(null);
+      setImportStatus('');
+    }
+  };
+
   const handleImportFileChosen = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = ''; // so choosing the same file again re-runs the import
+    setImportChoiceOpen(false);
     if (!file) return;
     if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
       toast?.error?.(`That PDF is larger than ${MAX_UPLOAD_MB} MB.`);
@@ -859,15 +898,46 @@ const SyllabusManagement = () => {
                     style={{ display: 'none' }}
                     onChange={handleImportFileChosen}
                   />
-                  <button
-                    type="button"
-                    disabled={!editingId || importProgress !== null}
-                    title={editingId ? 'Fill the chapters from a whole-subject PDF' : 'Save this subject first, then import from a PDF'}
-                    onClick={() => importInputRef.current?.click()}
-                    style={{ fontSize: '12px', color: 'var(--color-primary)', fontWeight: '600', background: 'none', border: 'none', cursor: editingId ? 'pointer' : 'not-allowed', opacity: editingId ? 1 : 0.5, display: 'flex', alignItems: 'center', gap: '4px', marginLeft: 'auto', marginRight: '12px' }}
-                  >
-                    <Upload size={14} /> {importProgress !== null ? `Reading PDF… ${importProgress}%` : 'Import from PDF'}
-                  </button>
+                  <input
+                    ref={importFolderRef}
+                    type="file"
+                    webkitdirectory=""
+                    directory=""
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={handleImportFolderChosen}
+                  />
+                  <div style={{ position: 'relative', marginLeft: 'auto', marginRight: '12px' }}>
+                    <button
+                      type="button"
+                      disabled={!editingId || importProgress !== null}
+                      title={editingId ? 'Fill the chapters from a folder of PDFs, or one whole-subject PDF' : 'Save this subject first, then import chapters'}
+                      onClick={() => (canPickFolder ? setImportChoiceOpen((open) => !open) : importInputRef.current?.click())}
+                      style={{ fontSize: '12px', color: 'var(--color-primary)', fontWeight: '600', background: 'none', border: 'none', cursor: editingId ? 'pointer' : 'not-allowed', opacity: editingId ? 1 : 0.5, display: 'flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      <Upload size={14} /> {importProgress !== null ? (importStatus || `Reading… ${importProgress}%`) : 'Import chapters'}
+                    </button>
+                    {importChoiceOpen && importProgress === null && (
+                      <div style={{ position: 'absolute', top: '100%', right: 0, zIndex: 20, marginTop: '6px', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-lg)', padding: '6px', minWidth: '240px' }}>
+                        <button
+                          type="button"
+                          onClick={() => importFolderRef.current?.click()}
+                          style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', background: 'none', border: 'none', cursor: 'pointer', borderRadius: 'var(--radius-md)', fontSize: '12px' }}
+                        >
+                          <strong>Choose a folder</strong>
+                          <div style={{ color: 'var(--color-text-secondary)' }}>one PDF per chapter</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => importInputRef.current?.click()}
+                          style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', background: 'none', border: 'none', cursor: 'pointer', borderRadius: 'var(--radius-md)', fontSize: '12px' }}
+                        >
+                          <strong>Choose a PDF</strong>
+                          <div style={{ color: 'var(--color-text-secondary)' }}>one book, split into chapters</div>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={handleAddChapter}

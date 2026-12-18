@@ -18,7 +18,7 @@ import Syllabus from '../models/Syllabus.js';
 import Subject from '../models/Subject.js';
 import Admin from '../models/Admin.js';
 import User from '../models/User.js';
-import { withOutline } from './fixtures/makePdfFixtures.js';
+import { withOutline, empty } from './fixtures/makePdfFixtures.js';
 
 process.env.JWT_SECRET = 'test-jwt-secret';
 process.env.NODE_ENV = 'development';
@@ -58,6 +58,9 @@ before(async () => {
     createSyllabusImportRouter({
       detect: async () => {
         throw failWith;
+      },
+      readTitle: async () => {
+        throw failWith;
       }
     })
   ));
@@ -80,6 +83,21 @@ const upload = async (base, bytes, { token = adminToken, type = 'application/pdf
   const form = new FormData();
   form.append('file', new Blob([bytes], { type }), name);
   const res = await fetch(`${base}/api/syllabus-import/analyze`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form
+  });
+  const body = await res.json().catch(() => null);
+  if (body?.file?.url) uploaded.push(body.file.url);
+  return { status: res.status, body };
+};
+
+const uploadFile = async (base, bytes, { token = adminToken, type = 'application/pdf', name = 'book.pdf', relativePath = 'sci/book.pdf', ordinal = 0 } = {}) => {
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type }), name);
+  form.append('relativePath', relativePath);
+  form.append('ordinal', String(ordinal));
+  const res = await fetch(`${base}/api/syllabus-import/analyze-file`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form
@@ -350,5 +368,63 @@ describe('POST /preview-merge', () => {
     const res = await previewMerge({ syllabusId: String(syllabus._id), analysis: noFile });
     assert.equal(res.status, 400);
     assert.match(res.body.message, /file/);
+  });
+});
+
+describe('analyze-file (one chapter per PDF)', () => {
+  it('stores the PDF and returns a title read from inside it', async () => {
+    const res = await uploadFile(realUrl, await withOutline(), {
+      name: '01-real-numbers.pdf',
+      relativePath: 'class10-maths/01-real-numbers.pdf'
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.title, 'Chapter 1: Real Numbers');
+    assert.equal(res.body.titleSource, 'outline');
+    assert.equal(res.body.file.pageCount, 40);
+    assert.match(res.body.file.fileHash, /^[0-9a-f]{64}$/);
+    assert.ok(res.body.importKey);
+    assert.equal(res.body.relativePath, 'class10-maths/01-real-numbers.pdf');
+    assert.equal(res.body.file.filename, '01-real-numbers.pdf');
+  });
+
+  it('falls back to the filename when the PDF yields no title', async () => {
+    const res = await uploadFile(realUrl, await empty(), { name: '04-revision-notes.pdf' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.title, 'Revision Notes');
+    assert.equal(res.body.titleSource, 'filename');
+  });
+
+  it('returns the same importKey for the same bytes and title', async () => {
+    const bytes = await withOutline();
+    const a = await uploadFile(realUrl, bytes, { name: '01-real-numbers.pdf' });
+    const b = await uploadFile(realUrl, bytes, { name: '01-real-numbers.pdf' });
+    assert.equal(a.body.importKey, b.body.importKey);
+    assert.notEqual(a.body.file.url, b.body.file.url);
+  });
+
+  it('writes nothing to the syllabus collection', async () => {
+    await Syllabus.create({
+      _id: 'sys-af-1', board: 'cbse', class: '10', subjectName: 'Maths', chapters: []
+    });
+    const before = await Syllabus.collection.find({}).toArray();
+    const res = await uploadFile(realUrl, await withOutline());
+    assert.equal(res.status, 200);
+    const after = await Syllabus.collection.find({}).toArray();
+    assert.deepEqual(after, before);
+  });
+
+  it('rejects a non-admin with 403 and no token with 401', async () => {
+    const bytes = await withOutline();
+    assert.equal((await uploadFile(realUrl, bytes, { token: studentToken })).status, 403);
+    assert.equal((await uploadFile(realUrl, bytes, { token: null })).status, 401);
+  });
+
+  // REVIEW FOCUS 4: one bad file must not be reported as a server fault.
+  it('maps a password-protected file to 400, not 500', async () => {
+    failWith = new PdfReadError('password', 'encrypted');
+    const res = await uploadFile(stubUrl, await withOutline());
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /password/i);
+    assert.equal(res.body.reason, 'password');
   });
 });

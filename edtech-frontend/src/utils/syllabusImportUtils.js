@@ -5,8 +5,17 @@
  */
 
 /** Plain-language source line for the panel header. `caution` marks results to double-check. */
-export const describeSource = (detectedBy, confidence) => {
+export const describeSource = (detectedBy, confidence, { folderName = '', fileCount = 0 } = {}) => {
   switch (detectedBy) {
+    case 'folder':
+      // One file per chapter is not a guess, so this is the only source that is
+      // never cautious — unless nothing was actually read.
+      return {
+        label: fileCount
+          ? `Read from ${fileCount} file${fileCount === 1 ? '' : 's'}${folderName ? ` in ${folderName}` : ''}`
+          : 'No PDFs were found in that folder. You can add chapters by hand instead.',
+        caution: fileCount === 0
+      };
     case 'outline':
       return { label: "Read from the PDF's bookmarks", caution: confidence === 'low' };
     case 'toc':
@@ -35,6 +44,11 @@ export const topicsFromText = (text, originalTopics = []) => {
 
 /** Returns a message for an invalid page range, or '' when it is fine (1-based, inclusive). */
 export const rangeProblem = (pageStart, pageEnd, pageCount) => {
+  // No range at all is valid: a folder-imported chapter IS its whole file, so
+  // there is nothing to bound. Only a half-filled range is a mistake.
+  const absent = (v) => v === null || v === undefined;
+  if (absent(pageStart) && absent(pageEnd)) return '';
+
   const start = Number(pageStart);
   const end = Number(pageEnd);
   if (pageStart === '' || pageEnd === '' || !Number.isInteger(start) || !Number.isInteger(end)) {

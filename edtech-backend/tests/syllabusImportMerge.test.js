@@ -496,3 +496,145 @@ test('classifyImport does not let a title match steal a row another detected cha
   assert.equal(newChapters[0].pageStart, 100);
   assert.equal(missing.length, 0);
 });
+
+/* ── Folder import: one PDF per chapter ──────────────────────────────────────
+ * Every chapter carries its own file instead of sharing one, and there is no
+ * page range because the admin already did the splitting.
+ */
+
+const FOLDER = { detectedBy: 'folder', confidence: 'high', warnings: [] };
+const ownFile = (n, pageCount = 22) => ({
+  url: `http://localhost:5000/uploads/own-${n}.pdf`,
+  fileHash: `hash-${n}`,
+  filename: `${n}.pdf`,
+  pageCount,
+});
+const folderChapter = (title, n, extra = {}) => ({
+  title,
+  importKey: buildImportKey(`hash-${n}`, title, 0),
+  pageStart: null,
+  pageEnd: null,
+  file: ownFile(n),
+  topics: [],
+  ...extra,
+});
+
+test('applyImport: a chapter carrying its own file uses it, not the shared one', () => {
+  const analysis = { ...FOLDER, chapters: [folderChapter('Metals', 'metals')] };
+  const [chapter] = applyImport([], analysis, { file });
+  assert.equal(chapter.resources[0].url, 'http://localhost:5000/uploads/own-metals.pdf');
+  assert.equal(chapter.source.fileHash, 'hash-metals');
+});
+
+test('applyImport: a chapter without its own file still uses the shared one', () => {
+  const analysis = {
+    detectedBy: 'outline',
+    chapters: [{ title: 'Ch', importKey: 'k', pageStart: 1, pageEnd: 9, topics: [] }],
+  };
+  const [chapter] = applyImport([], analysis, { file });
+  assert.equal(chapter.resources[0].url, file.url);
+  assert.equal(chapter.source.fileHash, FILE_HASH);
+});
+
+test("applyImport: a folder chapter's resource has no page range and no page suffix", () => {
+  const analysis = { ...FOLDER, chapters: [folderChapter('Metals', 'metals')] };
+  const [chapter] = applyImport([], analysis, {});
+  const [resource] = chapter.resources;
+  assert.equal(resource.title, 'Metals');
+  assert.equal(resource.pageStart, null);
+  assert.equal(resource.pageEnd, null);
+  assert.equal(resource.duration, '22 pages');
+  assert.equal(resource.type, 'pdf');
+});
+
+test('applyImport: changing one file re-stamps only that chapter', () => {
+  const analysis = {
+    ...FOLDER,
+    chapters: [folderChapter('A', 'a'), folderChapter('B', 'b')],
+  };
+  const first = applyImport([], analysis, {}, );
+  const changed = {
+    ...FOLDER,
+    chapters: [
+      folderChapter('A', 'a'),
+      { ...folderChapter('B', 'b'), file: { ...ownFile('b'), fileHash: 'hash-b2' } },
+    ],
+  };
+  const second = applyImport(first, changed, { now: new Date('2027-01-01') });
+  assert.deepEqual(second[0].source.importedAt, first[0].source.importedAt);
+  assert.notDeepEqual(second[1].source.importedAt, first[1].source.importedAt);
+  assert.equal(second[1].source.fileHash, 'hash-b2');
+});
+
+// REVIEW FOCUS 3: two files whose extracted titles match must stay two chapters.
+test('applyImport: two chapters with identical titles stay two chapters and pair one-to-one', () => {
+  const analysis = {
+    ...FOLDER,
+    chapters: [folderChapter('Exercises', 'ex1'), folderChapter('Exercises', 'ex2')],
+  };
+  const first = applyImport([], analysis, {});
+  assert.equal(first.length, 2);
+  assert.notEqual(first[0].source.importKey, first[1].source.importKey);
+  const second = applyImport(first, analysis, {});
+  assert.equal(second.length, 2, 'no duplicate appended on re-import');
+});
+
+test('applyImport: a topic carrying its own file gets one resource pointing at it', () => {
+  const analysis = {
+    ...FOLDER,
+    chapters: [folderChapter('Metals', 'metals', {
+      topics: [{ name: 'Properties', file: ownFile('props', 4) }],
+    })],
+  };
+  const [chapter] = applyImport([], analysis, {});
+  const [topic] = chapter.topics;
+  assert.equal(topic.resources.length, 1);
+  assert.equal(topic.resources[0].url, 'http://localhost:5000/uploads/own-props.pdf');
+  assert.equal(topic.resources[0].pageStart, null);
+  assert.equal(topic.resources[0].source.kind, 'pdf-import');
+});
+
+test('applyImport: a topic with no file still gets no resource', () => {
+  const analysis = {
+    detectedBy: 'outline',
+    chapters: [{
+      title: 'Ch', importKey: 'k', pageStart: 1, pageEnd: 9,
+      topics: [{ name: 'Topic 1' }],
+    }],
+  };
+  const [chapter] = applyImport([], analysis, { file });
+  assert.deepEqual(chapter.topics[0].resources, []);
+});
+
+test('applyImport: a hand-added topic resource survives a folder re-import', () => {
+  const analysis = {
+    ...FOLDER,
+    chapters: [folderChapter('Metals', 'metals', {
+      topics: [{ name: 'Properties', file: ownFile('props', 4) }],
+    })],
+  };
+  const first = applyImport([], analysis, {});
+  const video = { title: 'Lecture', type: 'video', url: 'https://youtu.be/x', source: { kind: '', importKey: '' } };
+  first[0].topics[0].resources.unshift(video);
+  const second = applyImport(first, analysis, {});
+  assert.deepEqual(second[0].topics[0].resources[0], video, 'hand-added video kept at its index');
+  assert.equal(second[0].topics[0].resources[1].source.kind, 'pdf-import');
+});
+
+// Pre-flight ruling F1: a sub-folder with no PDF of its own is a container, not a crash.
+test('applyImport: a chapter with no file anywhere gets no resource and does not throw', () => {
+  const analysis = {
+    ...FOLDER,
+    chapters: [{
+      title: '03-metals',
+      importKey: 'k-container',
+      pageStart: null,
+      pageEnd: null,
+      topics: [{ name: 'Properties', file: ownFile('props', 4) }],
+    }],
+  };
+  const [chapter] = applyImport([], analysis, {});
+  assert.deepEqual(chapter.resources, []);
+  assert.equal(chapter.topics[0].resources.length, 1);
+  assert.equal(chapter.source.fileHash, '');
+});

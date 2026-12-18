@@ -15,6 +15,12 @@
 //   4. none     - the honest outcome (scanned book, AI unavailable or failed):
 //                 no chapters and a warning, never an error, so the admin can
 //                 build chapters by hand with the PDF still attached.
+//
+// A second entry point, readChapterTitle, serves the folder import, where each
+// PDF is already one chapter: it reads a single title from inside the file
+// (first bookmark, else the biggest heading on page 1) and shares this file's
+// loader, timeout and cleanup. Both entry points live here because they need
+// the private page-text reader and must release the document the same way.
 // All the pure logic (page ranges, outline walking, import keys) lives in
 // utils/chapterStructure.js.
 //
@@ -297,18 +303,23 @@ async function fromAi(ai, pages, pageCount, fileHash) {
   return { chapters };
 }
 
-async function parse(buffer, { fileHash, loadDocument, ai }, held) {
-  let pdf;
+// Loads the document, mapping every failure to a PdfReadError. The loading task
+// goes into `held` so the caller can destroy it on every exit.
+async function openDocument(buffer, loadDocument, held) {
   try {
     // pdfjs takes ownership of the array it is given, so hand it a copy.
     held.task = loadDocument(new Uint8Array(buffer));
-    pdf = await held.task.promise;
+    return await held.task.promise;
   } catch (err) {
     if (err?.name === 'PasswordException') {
       throw new PdfReadError('password', 'The PDF is password protected');
     }
     throw new PdfReadError('corrupt', 'The file is not a readable PDF');
   }
+}
+
+async function parse(buffer, { fileHash, loadDocument, ai }, held) {
+  const pdf = await openDocument(buffer, loadDocument, held);
 
   const pageCount = pdf.numPages;
   if (pageCount > envInt('PDF_IMPORT_MAX_PAGES', 1500)) {
@@ -422,4 +433,45 @@ export async function detectStructure(
     await Promise.resolve(held.task?.destroy?.()).catch(() => {});
   }
   return typeof parsed.runAi === 'function' ? parsed.runAi() : parsed;
+}
+
+/**
+ * Names a one-chapter PDF from its own contents: its first top-level bookmark,
+ * else the first chapter-level heading in the top third of page 1, else ''.
+ * Unreadable outline or page text only costs the title; an unreadable file
+ * rejects with PdfReadError, as in detectStructure.
+ * @param {Buffer} buffer
+ * @param {{ loadDocument?: Function }} [options]
+ * @returns {Promise<{ title: string, titleSource: 'outline'|'heading'|'', pageCount: number }>}
+ */
+export async function readChapterTitle(buffer, { loadDocument = defaultLoadDocument } = {}) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new PdfReadError('timeout', 'Reading the PDF took too long')),
+      envInt('PDF_IMPORT_TIMEOUT_MS', 60000),
+    );
+  });
+  const held = { task: null };
+  const read = async () => {
+    const pdf = await openDocument(buffer, loadDocument, held);
+    const pageCount = pdf.numPages;
+    const outline = await pdf.getOutline().catch(() => null);
+    const bookmark = (outline || []).map((node) => String(node?.title ?? '').trim()).find(Boolean);
+    if (bookmark) return { title: bookmark, titleSource: 'outline', pageCount };
+    try {
+      const pages = await extractPageText({ numPages: 1, getPage: (n) => pdf.getPage(n) });
+      const heading = scanHeadings(pages).find((h) => h.level === 1);
+      if (heading) return { title: heading.title, titleSource: 'heading', pageCount };
+    } catch (err) {
+      console.error('PDF title text extraction failed:', err);
+    }
+    return { title: '', titleSource: '', pageCount };
+  };
+  try {
+    return await Promise.race([read(), timeout]);
+  } finally {
+    clearTimeout(timer);
+    await Promise.resolve(held.task?.destroy?.()).catch(() => {});
+  }
 }

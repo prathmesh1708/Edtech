@@ -92,3 +92,22 @@ export function outlineToChapters(outline, resolvePage) {
   }
   return chapters;
 }
+
+/*
+ * Display title from a filename: "01-chemical-reactions.pdf" -> "Chemical
+ * Reactions". This is the last-resort chapter name, shown to the admin. It is
+ * NOT normaliseTitle, which lowercases and strips punctuation to *match*
+ * titles and is never shown. A name that is only a number keeps it ("03.pdf"
+ * -> "03") so a non-empty filename never yields an empty title.
+ */
+export function cleanFilenameTitle(filename) {
+  const base = String(filename ?? '').replace(/\.[^./\\]*$/, '');
+  const words = (text) =>
+    text
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const stripped = words(base.replace(/^\s*\d+[\s._-]+/, ''));
+  const title = stripped || words(base);
+  return title.replace(/(^|\s)(\p{L})/gu, (_, gap, ch) => gap + ch.toUpperCase());
+}

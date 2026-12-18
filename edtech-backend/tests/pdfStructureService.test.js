@@ -1,8 +1,8 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectStructure, PdfReadError } from '../services/pdfStructureService.js';
+import { detectStructure, readChapterTitle, PdfReadError } from '../services/pdfStructureService.js';
 import { GeminiError } from '../services/geminiService.js';
-import { withOutline, withTocNoOutline, plain, empty } from './fixtures/makePdfFixtures.js';
+import { withOutline, withTocNoOutline, withHeadingNoOutline, plain, empty } from './fixtures/makePdfFixtures.js';
 
 afterEach(() => {
   delete process.env.PDF_IMPORT_MAX_PAGES;
@@ -427,4 +427,45 @@ test('a single outline chapter is replaced when the AI finds two or more', async
   assert.equal(result.detectedBy, 'ai');
   assert.equal(result.confidence, 'low');
   assert.deepEqual(result.chapters.map((c) => c.title), ['A', 'B']);
+});
+
+test('readChapterTitle prefers the first top-level bookmark', async () => {
+  const result = await readChapterTitle(await withOutline());
+  assert.deepEqual(result, { title: 'Chapter 1: Real Numbers', titleSource: 'outline', pageCount: 40 });
+});
+
+test('readChapterTitle falls back to the largest heading on page 1', async () => {
+  const result = await readChapterTitle(await withHeadingNoOutline());
+  assert.deepEqual(result, { title: 'Metals and Non-metals', titleSource: 'heading', pageCount: 3 });
+});
+
+test('readChapterTitle returns an empty title for a PDF with no text and no outline', async () => {
+  const result = await readChapterTitle(await empty());
+  assert.deepEqual(result, { title: '', titleSource: '', pageCount: 1 });
+});
+
+test('readChapterTitle rejects a password-protected file with PdfReadError', async () => {
+  const loadDocument = () => ({
+    promise: Promise.reject({ name: 'PasswordException' }),
+    destroy: async () => {},
+  });
+  await assert.rejects(
+    readChapterTitle(Buffer.from('x'), { loadDocument }),
+    (err) => err instanceof PdfReadError && err.reason === 'password',
+  );
+});
+
+test('readChapterTitle destroys the document on success and failure', async () => {
+  const ok = stubLoader({ outline: [{ title: 'Alpha', dest: null, items: [] }] });
+  const result = await readChapterTitle(Buffer.from('x'), { loadDocument: ok.loadDocument });
+  assert.equal(result.title, 'Alpha');
+  assert.equal(ok.state.destroyed, 1);
+
+  const state = { destroyed: 0 };
+  const loadDocument = () => ({
+    promise: Promise.reject(new Error('not a pdf')),
+    destroy: async () => { state.destroyed += 1; },
+  });
+  await assert.rejects(readChapterTitle(Buffer.from('x'), { loadDocument }), (e) => e.reason === 'corrupt');
+  assert.equal(state.destroyed, 1);
 });

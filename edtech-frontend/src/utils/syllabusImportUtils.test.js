@@ -71,3 +71,30 @@ describe('buildEditedAnalysis', () => {
     assert.deepEqual(buildEditedAnalysis(analysis, {}, new Set()).chapters, analysis.chapters);
   });
 });
+
+describe('describeSource for a folder import', () => {
+  it('names the folder and how many files it read', () => {
+    const s = describeSource('folder', 'high', { folderName: 'class10-science', fileCount: 15 });
+    assert.match(s.label, /15 files/);
+    assert.match(s.label, /class10-science/);
+    assert.equal(s.caution, false);
+  });
+
+  it('stays cautious when no files were read', () => {
+    const s = describeSource('folder', 'high', { folderName: 'sci', fileCount: 0 });
+    assert.equal(s.caution, true);
+  });
+});
+
+describe('rangeProblem with no page range', () => {
+  it('accepts a chapter that is a whole file rather than a slice', () => {
+    // A folder-imported chapter has no page range: the file IS the chapter.
+    assert.equal(rangeProblem(null, null, 40), '');
+    assert.equal(rangeProblem(undefined, undefined, 40), '');
+  });
+
+  it('still rejects a half-filled range', () => {
+    assert.notEqual(rangeProblem(null, 12, 40), '');
+    assert.notEqual(rangeProblem(3, null, 40), '');
+  });
+});
