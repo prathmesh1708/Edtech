@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resourceOpenUrl } from './resourceLinks.js';
+import { resourceOpenUrl, resourceDownloadUrl, collectChapterDownloads } from './resourceLinks.js';
+import { resolveUploadUrl } from './resourceUtils.js';
 
 test('appends #page=N for a resource with a page range', () => {
   assert.equal(resourceOpenUrl({ url: 'http://x/book.pdf', pageStart: 41 }), 'http://x/book.pdf#page=41');
@@ -40,4 +41,52 @@ test('falls back to the plain url for an invalid pageStart', () => {
 test('returns empty string for a null or undefined resource', () => {
   assert.equal(resourceOpenUrl(null), '');
   assert.equal(resourceOpenUrl(undefined), '');
+});
+
+const STORED = '1797684210914-910ba4d98dc7f6a4.pdf';
+const API = 'https://studywisely.in/api';
+
+test('rebuilds any stored form of an upload URL on the API address', () => {
+  for (const stored of [
+    `http://studywisely.in/uploads/${STORED}`,
+    `http://localhost:5002/uploads/${STORED}`,
+    `https://studywisely.in/api/uploads/${STORED}`,
+    `/uploads/${STORED}`
+  ]) {
+    assert.equal(resolveUploadUrl(stored, API), `${API}/uploads/${STORED}`);
+  }
+});
+
+test('leaves links that are not our uploads alone', () => {
+  for (const url of ['https://school.org/uploads/notes.pdf', 'https://x.org/wp/uploads/' + STORED, 'https://youtu.be/abc']) {
+    assert.equal(resolveUploadUrl(url, API), url);
+  }
+});
+
+test('offers a download link only for our own uploads', () => {
+  assert.equal(
+    resourceDownloadUrl({ url: `https://h/api/uploads/${STORED}#page=3` }),
+    `https://h/api/uploads/${STORED}?download=1`
+  );
+  assert.equal(resourceDownloadUrl({ url: 'https://school.org/a.pdf' }), '');
+  assert.equal(resourceDownloadUrl({ url: 'javascript:alert(1)' }), '');
+});
+
+test('lists chapter files then topic files, each once, without videos, links or empty rows', () => {
+  const book = `http://h/uploads/${STORED}`;
+  const files = collectChapterDownloads({
+    resources: [
+      { title: 'Chapter 3', type: 'PDF', url: book },
+      { title: 'Lecture', type: 'video', url: 'https://youtu.be/abc' },
+      { title: 'Website', type: 'link', url: 'https://x.org' },
+      { title: 'Empty', type: 'pdf', url: '' }
+    ],
+    topics: [
+      { name: 'Let us sing', resources: [{ title: 'Slice', type: 'pdf', url: book, pageStart: 2, pageEnd: 3 }] },
+      { name: 'A Farm', resources: [{ title: 'Worksheet', type: 'pdf', url: 'https://x.org/w.pdf' }] },
+      { name: 'Let us do' }
+    ]
+  });
+  assert.deepEqual(files.map((f) => [f.title, f.topicName]), [['Chapter 3', ''], ['Worksheet', 'A Farm']]);
+  assert.deepEqual(collectChapterDownloads(null), []);
 });

@@ -15,7 +15,7 @@ import {
 import { resolveBoardInfo } from '../../../../config/constants';
 import { ROUTES, generateRoute } from '../../../../config/routes';
 import syllabusService from '../../../../models/services/syllabusService';
-import { isSafeUrl, normalizeResources } from '../../../../utils/resourceUtils';
+import { isSafeUrl, normalizeResources, resolveUploadUrl } from '../../../../utils/resourceUtils';
 import Button from '../../../components/common/Button/Button';
 import Badge from '../../../components/common/Badge/Badge';
 
@@ -280,7 +280,7 @@ const CourseDetail = () => {
                                     isSafeUrl(r.url) ? (
                                       <a
                                         key={r.id}
-                                        href={r.url}
+                                        href={resolveUploadUrl(r.url)}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         style={{ fontSize: 'var(--text-xs)', fontWeight: '600', color: 'var(--color-primary)', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
@@ -307,7 +307,7 @@ const CourseDetail = () => {
                             isSafeUrl(r.url) ? (
                               <a
                                 key={r.id}
-                                href={r.url}
+                                href={resolveUploadUrl(r.url)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 style={{ fontSize: 'var(--text-xs)', fontWeight: '600', color: 'var(--color-accent)', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
@@ -340,7 +340,7 @@ const CourseDetail = () => {
                     </div>
                     {isSafeUrl(mat.url) && (
                       <a
-                        href={mat.url}
+                        href={resolveUploadUrl(mat.url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--color-primary)', fontWeight: '600', fontSize: 'var(--text-sm)', textDecoration: 'none' }}

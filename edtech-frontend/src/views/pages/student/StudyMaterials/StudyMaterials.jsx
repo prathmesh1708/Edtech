@@ -6,7 +6,7 @@ import { useAuth } from '../../../../models/context/AuthContext';
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 import useDikshaController, { useDikshaFilters } from '../../../../controllers/useDikshaController';
 import syllabusManagementService from '../../../../models/services/syllabusManagementService';
-import { isSafeUrl } from '../../../../utils/resourceUtils';
+import { isSafeUrl, resolveUploadUrl } from '../../../../utils/resourceUtils';
 import CustomSelect from '../../../components/common/CustomSelect/CustomSelect';
 import Input from '../../../components/common/Input/Input';
 import Badge from '../../../components/common/Badge/Badge';
@@ -267,7 +267,7 @@ const StudyMaterials = () => {
                       </div>
                       {isSafeUrl(mat.fileUrl) && (
                         <a
-                          href={mat.fileUrl}
+                          href={resolveUploadUrl(mat.fileUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--color-primary)', fontWeight: '600', fontSize: 'var(--text-xs)', textDecoration: 'none' }}

@@ -11,7 +11,7 @@ const router = express.Router();
  * Local disk storage for chapter/topic study material.
  *
  * Files land in <backend>/uploads and are served read-only by server.js at
- * /uploads/<name>. Names are randomised, so an upload can never overwrite an
+ * /api/uploads/<name> (and the older /uploads/<name>). Names are randomised, so an upload can never overwrite an
  * earlier one or escape the folder through a crafted filename.
  */
 export const UPLOAD_DIR = path.join(process.cwd(), 'uploads');
@@ -67,11 +67,33 @@ export const pdfOnlyUpload = multer({
   limits: UPLOAD_LIMITS
 });
 
-/** Absolute URL for the stored file, so the student app can load it cross-origin. */
+/**
+ * Absolute URL for the stored file, so the student app can load it cross-origin.
+ *
+ * Under /api on purpose: in production nginx forwards only /api to this server, so
+ * a bare /uploads/<name> is answered with the web app's index.html, not the file.
+ */
 export const publicUrl = (req, filename) => {
-  const base = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-  return `${base}/uploads/${filename}`;
+  const base = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`)
+    .replace(/\/+$/, '')
+    .replace(/\/api$/, '');
+  return `${base}/api/uploads/${filename}`;
 };
+
+/**
+ * Read-only file serving, CORS-open so the student app on another origin can use it.
+ * `?download=1` asks the browser to save the file: a link's `download` attribute is
+ * ignored cross-origin, so the server has to say it.
+ */
+export const serveUploads = express.static(UPLOAD_DIR, {
+  maxAge: '7d',
+  index: false,
+  redirect: false,
+  setHeaders: (res, filePath) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    if (res.req.query?.download === '1') res.attachment(path.basename(filePath));
+  }
+});
 
 // POST /api/uploads — multipart field `file`, optional field `kind` ('pdf' | 'video')
 router.post('/', ...adminOnly, (req, res) => {
@@ -95,5 +117,8 @@ router.post('/', ...adminOnly, (req, res) => {
     });
   });
 });
+
+// After the POST above; an unknown name falls through to the API's JSON 404.
+router.use(serveUploads);
 
 export default router;

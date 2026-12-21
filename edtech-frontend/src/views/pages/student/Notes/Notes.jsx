@@ -29,6 +29,7 @@ import Input from '../../../components/common/Input/Input';
 import Card from '../../../components/common/Card/Card';
 import Badge from '../../../components/common/Badge/Badge';
 import { downloadPDF } from '../../../../utils/pdfGenerator';
+import { resolveUploadUrl } from '../../../../utils/resourceUtils';
 import styles from './Notes.module.css';
 
 // Helper function to extract numeric class digit (e.g. "Class 7th", "7th", "7" -> "7")
@@ -297,7 +298,7 @@ const Notes = () => {
           subjectName: getNormalizedSubjectName(m.subject) || 'Study Material',
           subjectColor: subjectColorOf(getCanonicalSubjectKey(m.subject)),
           title: m.materialTitle,
-          fileUrl: m.fileUrl || '',
+          fileUrl: resolveUploadUrl(m.fileUrl),
           description: [m.chapter, m.board, m.classId ? `Class ${m.classId}` : null].filter(Boolean).join(' • '),
           digitalMaterial: m.description || '',
           topics: [
@@ -321,7 +322,7 @@ const Notes = () => {
           duration: m.duration || '',
           level: [m.board, m.classId ? `Class ${m.classId}` : null].filter(Boolean).join(' '),
           thumbnail: m.thumbnailUrl || m.thumbnail || '',
-          videoUrl: m.fileUrl || '',
+          videoUrl: resolveUploadUrl(m.fileUrl),
           views: [m.board, m.classId ? `Class ${m.classId}` : null].filter(Boolean).join(' '),
           author: m.author || m.uploadedBy || ''
         }));
@@ -332,7 +333,7 @@ const Notes = () => {
           id: m._id || m.id,
           subjectName: getNormalizedSubjectName(m.subject) || m.materialType,
           title: m.materialTitle,
-          fileUrl: m.fileUrl || '',
+          fileUrl: resolveUploadUrl(m.fileUrl),
           description: m.description || '',
           fileSize: m.fileSize || '',
           fileType: m.materialType,

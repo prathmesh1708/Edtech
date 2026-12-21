@@ -15,7 +15,7 @@ import subscriptionPlanRoutes from './routes/subscriptionPlanRoutes.js';
 import dikshaRoutes from './routes/dikshaRoutes.js';
 import policyRoutes from './routes/policyRoutes.js';
 import aiTutorRoutes from './routes/aiTutorRoutes.js';
-import uploadRoutes, { UPLOAD_DIR } from './routes/uploadRoutes.js';
+import uploadRoutes, { serveUploads } from './routes/uploadRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 
 // Load environment variables
@@ -90,12 +90,9 @@ app.use('/api/policies', policyRoutes);
 app.use('/api/ai', aiTutorRoutes);
 app.use('/api/uploads', uploadRoutes);
 
-// Uploaded study material (PDFs, lecture videos). Read-only and CORS-open so the
-// student app on another origin can embed them.
-app.use('/uploads', express.static(UPLOAD_DIR, {
-  maxAge: '7d',
-  setHeaders: (res) => res.set('Access-Control-Allow-Origin', '*')
-}));
+// Uploaded study material is served at /api/uploads/<name> by uploadRoutes. This older
+// path stays for links saved before that, and works only where /uploads reaches Node.
+app.use('/uploads', serveUploads);
 
 // Error Handling middleware
 app.use(notFound);

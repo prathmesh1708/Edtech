@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Circle, FileDown, Sparkles, Play, FileText, X, ExternalLink } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Circle, Download, Sparkles, Play, FileText, X, ExternalLink } from 'lucide-react';
 import { ROUTES } from '../../../../config/routes';
 import AskAIButton from '../../../components/common/AskAIButton/AskAIButton';
 import Card from '../../../components/common/Card/Card';
 import Badge from '../../../components/common/Badge/Badge';
-import { downloadPDF } from '../../../../utils/pdfGenerator';
 import { normalizeResources, toEmbedUrl, isSafeUrl } from '../../../../utils/resourceUtils';
-import { resourceOpenUrl } from '../../../../utils/resourceLinks';
+import { resourceOpenUrl, resourceDownloadUrl, collectChapterDownloads } from '../../../../utils/resourceLinks';
 import syllabusManagementService from '../../../../models/services/syllabusManagementService';
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 
@@ -62,20 +61,20 @@ const s = {
     marginBottom: 'var(--space-6)',
     boxShadow: 'var(--shadow-sm)'
   },
-  resourceBtn: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    width: '100%',
+  fileRow: {
     padding: 'var(--space-3) var(--space-4)',
     borderRadius: 'var(--radius-lg)',
     border: '1.5px solid var(--color-border)',
-    fontSize: 'var(--text-sm)',
-    fontWeight: '600',
-    background: 'var(--color-surface)',
-    cursor: 'pointer',
-    transition: 'all 0.2s',
     marginBottom: 'var(--space-3)'
+  },
+  fileAction: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    fontSize: 'var(--text-xs)',
+    fontWeight: '600',
+    color: 'var(--color-accent)',
+    textDecoration: 'none'
   }
 };
 
@@ -117,6 +116,40 @@ const ResourceChip = ({ resource, onPlay }) => {
   );
 };
 
+/** One file the admin uploaded: what it is, plus View and Download. */
+const DownloadRow = ({ file }) => {
+  const downloadUrl = resourceDownloadUrl(file);
+  const inBook = file.pageStart && file.pageEnd;
+  const details = [
+    file.topicName && `Topic: ${file.topicName}`,
+    inBook ? `Pages ${file.pageStart}–${file.pageEnd} of the full PDF` : file.duration
+  ].filter(Boolean).join(' • ');
+
+  return (
+    <div style={s.fileRow}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+        <FileText size={16} color="var(--color-accent)" style={{ flexShrink: 0, marginTop: '2px' }} />
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 'var(--text-sm)', fontWeight: '600', overflowWrap: 'anywhere' }}>{file.title}</div>
+          {details && (
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', marginTop: '2px' }}>{details}</div>
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 'var(--space-4)', marginTop: 'var(--space-2)', paddingLeft: '24px' }}>
+        <a href={resourceOpenUrl(file)} target="_blank" rel="noopener noreferrer" style={s.fileAction} aria-label={`View ${file.title}`}>
+          <ExternalLink size={14} /> View
+        </a>
+        {downloadUrl && (
+          <a href={downloadUrl} style={s.fileAction} aria-label={`Download ${file.title}`}>
+            <Download size={14} /> Download
+          </a>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const SkeletonLine = ({ width = '100%', height = 14 }) => (
   <div style={{
     width,
@@ -136,9 +169,9 @@ const ChapterView = () => {
   const [loading, setLoading] = useState(true);
   const [topics, setTopics] = useState([]);
   const [chapterResources, setChapterResources] = useState([]);
+  const [downloads, setDownloads] = useState([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [activeVideo, setActiveVideo] = useState(null);
-
-  const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
     if (userSubscriptionStatus !== 'ACTIVE') {
@@ -149,6 +182,7 @@ const ChapterView = () => {
 
     const fetchChapterData = async () => {
       setLoading(true);
+      setLoadFailed(false);
       try {
         if (chapterId) {
           const res = await syllabusManagementService.getChapterById(chapterId);
@@ -160,10 +194,16 @@ const ChapterView = () => {
               completed: !!t.completed,
               resources: normalizeResources(t.resources)
             })));
-            setChapterResources(normalizeResources(res.data.resources));
+            setDownloads(collectChapterDownloads(res.data));
+            // Files have their own card; this one is for the videos and web links.
+            setChapterResources(normalizeResources(
+              (res.data.resources || []).filter((r) =>
+                ['video', 'link'].includes(String(r.type || '').toLowerCase()) && isSafeUrl(r.url))
+            ));
           }
         }
       } catch (err) {
+        setLoadFailed(true);
         console.warn('Could not fetch chapter by ID, using default chapter view:', err.message);
       } finally {
         setLoading(false);
@@ -180,23 +220,6 @@ const ChapterView = () => {
   const activeTitle = chapter?.chapterName || location.state?.chapterName || 'Chapter Study & Practice Notes';
   const activeDesc = chapter?.description || 'Explore core concepts, step-by-step solved examples, and practice sheets.';
   const activeSubject = chapter?.subject || location.state?.subjectName || 'General Syllabus';
-
-  const startDownload = () => {
-    if (isDownloading || loading) return;
-    setIsDownloading(true);
-    try {
-      downloadPDF(
-        activeTitle.replace(/[^a-zA-Z0-9]/g, '_'),
-        activeTitle,
-        activeSubject,
-        chapter?.classId || '',
-        activeDesc,
-        topics.map(t => ({ title: t.name, content: '' }))
-      );
-    } finally {
-      setIsDownloading(false);
-    }
-  };
 
   return (
     <div>
@@ -327,17 +350,15 @@ const ChapterView = () => {
 
           <div style={s.sidebarCard}>
             <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>Downloadable Resources</h3>
-            <button
-              style={s.resourceBtn}
-              className="subject-card-hover"
-              onClick={startDownload}
-              disabled={isDownloading || loading}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <FileDown size={16} color="var(--color-accent)" />
-                <span>{isDownloading ? 'Preparing PDF...' : 'Chapter Notes (PDF)'}</span>
-              </div>
-            </button>
+            {loading && <SkeletonLine height={48} />}
+            {!loading && downloads.map((file) => <DownloadRow key={file.id} file={file} />)}
+            {!loading && downloads.length === 0 && (
+              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+                {loadFailed
+                  ? 'Could not load this chapter’s files. Please refresh the page.'
+                  : 'No PDF has been uploaded for this chapter yet.'}
+              </p>
+            )}
           </div>
         </div>
       </div>

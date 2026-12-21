@@ -1,6 +1,8 @@
 // Full API verification across all 12 mounted backend route groups. Run with: npm test
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
@@ -297,6 +299,35 @@ describe('all API groups verification', () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert.equal(res.status, 400);
+  });
+
+  it('/api/uploads: a stored PDF opens, downloads on request, and a missing one is a JSON 404', async () => {
+    const form = new FormData();
+    form.append('kind', 'pdf');
+    form.append('file', new Blob(['%PDF-1.4 test'], { type: 'application/pdf' }), 'notes.pdf');
+    const up = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: form,
+    });
+    assert.equal(up.status, 201);
+    const { url } = await up.json();
+    const { pathname } = new URL(url);
+    assert.ok(pathname.startsWith('/api/uploads/'));
+    try {
+      const view = await fetch(`${baseUrl}${pathname}`);
+      assert.equal(view.status, 200);
+      assert.match(view.headers.get('content-type'), /application\/pdf/);
+      assert.equal(view.headers.get('content-disposition'), null);
+      assert.equal(await view.text(), '%PDF-1.4 test');
+
+      const save = await fetch(`${baseUrl}${pathname}?download=1`);
+      assert.match(save.headers.get('content-disposition'), /^attachment/);
+      await save.arrayBuffer();
+    } finally {
+      fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(pathname)));
+    }
+    assert.equal((await req('GET', '/api/uploads/none.pdf')).status, 404);
   });
 
   it('unknown route returns 404 JSON', async () => {

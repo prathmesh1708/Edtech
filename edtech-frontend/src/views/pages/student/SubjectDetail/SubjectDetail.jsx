@@ -5,6 +5,7 @@ import { BOARDS, CLASSES, resolveBoardInfo } from '../../../../config/constants'
 import { ROUTES, generateRoute } from '../../../../config/routes';
 import useSyllabusController from '../../../../controllers/useSyllabusController';
 import { isSafeUrl } from '../../../../utils/resourceUtils';
+import { resourceOpenUrl } from '../../../../utils/resourceLinks';
 import Badge from '../../../components/common/Badge/Badge';
 import AskAIButton from '../../../components/common/AskAIButton/AskAIButton';
 
@@ -199,7 +200,7 @@ const SubjectDetail = () => {
                 style={{ ...s.chapterCard, cursor: isSafeUrl(mat.url) ? 'pointer' : 'default' }}
                 className="subject-card-hover"
                 onClick={() => {
-                  if (isSafeUrl(mat.url)) window.open(mat.url, '_blank', 'noopener,noreferrer');
+                  if (isSafeUrl(mat.url)) window.open(resourceOpenUrl(mat), '_blank', 'noopener,noreferrer');
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>

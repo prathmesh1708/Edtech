@@ -143,7 +143,7 @@ describe('POST /analyze', () => {
   it('stores the PDF and returns detected chapters', async () => {
     const { status, body } = await upload(realUrl, await withOutline());
     assert.equal(status, 200);
-    assert.ok(new URL(body.file.url).pathname.startsWith('/uploads/'));
+    assert.ok(new URL(body.file.url).pathname.startsWith('/api/uploads/'));
     assert.match(body.file.fileHash, /^[0-9a-f]{64}$/);
     assert.equal(body.file.pageCount, 40);
     assert.equal(body.file.filename, 'book.pdf');

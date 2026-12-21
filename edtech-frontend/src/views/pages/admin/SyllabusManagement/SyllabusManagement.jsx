@@ -114,7 +114,7 @@ const s = {
  * single topic (syllabus PDF, one-shot lecture), and once under each topic for
  * the material a student actually studies that topic from.
  */
-const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = false, onError }) => {
+const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = false, onError, onUploadStart, onUploadEnd }) => {
   const label = compact ? 'Attach to topic' : 'Chapter resources';
   // rowIndex -> upload percent, so each row can show its own progress.
   const [uploading, setUploading] = useState({});
@@ -146,6 +146,7 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
     }
 
     setUploading((u) => ({ ...u, [rowIndex]: 0 }));
+    onUploadStart?.();
     try {
       const res = await uploadResourceFile(file, type, (percent) =>
         setUploading((u) => ({ ...u, [rowIndex]: percent })));
@@ -158,6 +159,7 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
       onError?.(err?.response?.data?.message || err?.message || 'Upload failed.');
       if (createdForUpload) onRemove(rowIndex);
     } finally {
+      onUploadEnd?.();
       setUploading((u) => {
         const next = { ...u };
         delete next[rowIndex];
@@ -333,6 +335,9 @@ const SyllabusManagement = () => {
   const [importProgress, setImportProgress] = useState(null);
   const [importStatus, setImportStatus] = useState('');
   const [importChoiceOpen, setImportChoiceOpen] = useState(false);
+  // Files still uploading. A row has no link until its upload ends, and a row without
+  // a link is dropped on save, so saving has to wait for them.
+  const activeUploadsRef = useRef(0);
   const importFolderRef = useRef(null);
   const importAbortRef = useRef(null);
   // Not every browser can pick a directory; offering a dead button is worse than
@@ -585,6 +590,15 @@ const SyllabusManagement = () => {
     e.preventDefault();
     if (!formData.subjectName) {
       toast?.error?.('Subject Name is required.');
+      return;
+    }
+
+    if (activeUploadsRef.current > 0 || importProgress !== null) {
+      toast?.error?.('A file is still uploading. Wait for it to finish, then save.');
+      return;
+    }
+    if (importAnalysis) {
+      toast?.error?.('Your import is not applied yet. Click Apply (or Cancel) in the import panel, then save.');
       return;
     }
 
@@ -1016,6 +1030,8 @@ const SyllabusManagement = () => {
                       onChange={(rIdx, field, value) => handleResourceChange(chIdx, null, rIdx, field, value)}
                       onRemove={(rIdx) => handleRemoveResource(chIdx, null, rIdx)}
                       onError={(msg) => toast?.error?.(msg)}
+                      onUploadStart={() => { activeUploadsRef.current += 1; }}
+                      onUploadEnd={() => { activeUploadsRef.current -= 1; }}
                     />
 
                     {/* Topics Sub-list */}
@@ -1049,6 +1065,8 @@ const SyllabusManagement = () => {
                             onChange={(rIdx, field, value) => handleResourceChange(chIdx, tIdx, rIdx, field, value)}
                             onRemove={(rIdx) => handleRemoveResource(chIdx, tIdx, rIdx)}
                             onError={(msg) => toast?.error?.(msg)}
+                      onUploadStart={() => { activeUploadsRef.current += 1; }}
+                      onUploadEnd={() => { activeUploadsRef.current -= 1; }}
                           />
                         </div>
                       ))}

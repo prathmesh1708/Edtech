@@ -9,15 +9,53 @@
  * the fragment still opens the file, just at page 1.
  */
 
-import { isSafeUrl } from './resourceUtils.js';
+import { isSafeUrl, isUploadedFile, normalizeResource, resolveUploadUrl } from './resourceUtils.js';
 
 export function resourceOpenUrl(resource) {
-  const url = resource?.url;
-  if (!isSafeUrl(url)) return '';
+  if (!isSafeUrl(resource?.url)) return '';
+  const url = resolveUploadUrl(resource.url);
   // An invalid page falls back to the plain URL: the file still opens, at page 1.
   const page = Number(resource.pageStart);
   if (!Number.isInteger(page) || page < 1) return url;
   // Drop any existing fragment so re-imports can never stack `#page=` values.
   const base = url.split('#')[0];
   return `${base}#page=${page}`;
+}
+
+/**
+ * Link that saves the file instead of showing it. Only our own server can be asked
+ * to do that; for a file hosted elsewhere this is '' and the caller offers "open".
+ */
+export function resourceDownloadUrl(resource) {
+  const url = resource?.url;
+  if (!isSafeUrl(url) || !isUploadedFile(url)) return '';
+  return `${resolveUploadUrl(url).split(/[?#]/)[0]}?download=1`;
+}
+
+/**
+ * Every file a student can download for a chapter: the chapter's own first, then
+ * those attached to its topics. Takes the raw API rows.
+ *
+ * A file appears once. Topics of an imported chapter usually point at pages inside
+ * the chapter's own PDF, and listing the same document once per topic would bury it.
+ */
+export function collectChapterDownloads(chapter) {
+  const files = [];
+  const seen = new Set();
+
+  const add = (rows, topicName) => {
+    (Array.isArray(rows) ? rows : []).forEach((raw) => {
+      const kind = String(raw?.type || '').toLowerCase();
+      // A web link is not a file; normalizeResource would fold it into 'pdf'.
+      if (kind === 'video' || kind === 'link' || !isSafeUrl(raw?.url)) return;
+      const key = resolveUploadUrl(raw.url).split('#')[0];
+      if (seen.has(key)) return;
+      seen.add(key);
+      files.push({ ...normalizeResource(raw, files.length), topicName });
+    });
+  };
+
+  add(chapter?.resources, '');
+  (Array.isArray(chapter?.topics) ? chapter.topics : []).forEach((t) => add(t?.resources, t?.name || ''));
+  return files;
 }

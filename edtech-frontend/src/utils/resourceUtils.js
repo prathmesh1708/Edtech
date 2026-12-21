@@ -53,6 +53,29 @@ export const isSafeUrl = (url) => {
   return /^https?:\/\//i.test(u) || u.startsWith('/');
 };
 
+/** The random name the server gives every stored upload: '<timestamp>-<16 hex>.<ext>'. */
+const UPLOAD_PATH = /^(?:https?:\/\/[^/?#]+)?(?:\/api)?\/uploads\/(\d{13}-[0-9a-f]{16}\.\w+)([?#].*)?$/i;
+
+const defaultApiBase = () => import.meta.env?.VITE_API_URL || '';
+
+/**
+ * The address a file uploaded through the admin panel is really reachable at.
+ *
+ * The stored URL holds whatever host the server saw at upload time (http behind a
+ * proxy, localhost) and, for older rows, a /uploads path the production proxy does
+ * not forward to the API. Only the file name is dependable, so the rest is rebuilt
+ * from this app's own API address. Any other link is returned untouched.
+ */
+export const resolveUploadUrl = (url, apiBase = defaultApiBase()) => {
+  const u = String(url || '').trim();
+  const match = u.match(UPLOAD_PATH);
+  if (!match || !apiBase) return u;
+  return `${apiBase.replace(/\/+$/, '')}/uploads/${match[1]}${match[2] || ''}`;
+};
+
+/** True for a file held by our own server, which can be asked to send it as a download. */
+export const isUploadedFile = (url) => UPLOAD_PATH.test(String(url || '').trim());
+
 /**
  * A page number is a positive whole number (1-based, inclusive) or null.
  * Anything else — 0, negatives, fractions, strings — means "no page", so a

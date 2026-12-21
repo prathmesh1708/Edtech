@@ -9,7 +9,7 @@
  * This helper bridges the two so both sources feed the same tabs.
  */
 
-import { normalizeType, isSafeUrl } from './resourceUtils.js';
+import { normalizeType, isSafeUrl, resolveUploadUrl } from './resourceUtils.js';
 
 /**
  * Educational Material types that belong in the "Educational PDFs & Resources"
@@ -57,7 +57,7 @@ export const collectSyllabusResources = (syllabusRows) => {
     ].filter(Boolean).join(' • ');
 
     const addResource = (raw, chapterTitle, topicName, keyParts) => {
-      const url = String(raw?.url || '').trim();
+      const url = resolveUploadUrl(raw?.url);
       if (!isSafeUrl(url)) return;
 
       const type = normalizeType(raw?.type);
