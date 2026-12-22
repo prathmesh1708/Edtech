@@ -8,6 +8,7 @@ import mongoose from 'mongoose';
 import Syllabus from '../models/Syllabus.js';
 import { normBoard, normClass, syllabusRowsFor } from './syllabusController.js';
 import { findMaterialsForScope, materialToResource } from '../utils/syllabusHelpers.js';
+import { hasSubjectAccess } from '../utils/entitlements.js';
 
 const formatChapterHeading = (ch) => {
   const name = String(ch.chapterName || '').trim();
@@ -386,6 +387,18 @@ export const getChapterById = async (req, res, next) => {
       if (!isAdmin && chapter.status === 'Inactive') {
         return res.status(404).json({ message: 'Chapter not found' });
       }
+      const allowed = await hasSubjectAccess(req.user, {
+        subjectName: chapter.subject,
+        board: chapter.board,
+        classVal: chapter.classId,
+      });
+      if (!allowed) {
+        return res.status(403).json({
+          message: 'An active subscription covering this subject is required to access this chapter.',
+          code: 'SUBSCRIPTION_REQUIRED',
+          subjectName: chapter.subject,
+        });
+      }
       const [linkedSyl, mats] = await Promise.all([
         Syllabus.findOne({ 'chapters._id': id, ...(!isAdmin && { status: { $ne: 'Draft' } }) }),
         findMaterialsForScope({
@@ -417,6 +430,20 @@ export const getChapterById = async (req, res, next) => {
     // rows saved before `status` existed (no such field) still count as published.
     const syllabusItem = await Syllabus.findOne({ 'chapters._id': id, ...(!isAdmin && { status: { $ne: 'Draft' } }) });
     if (syllabusItem) {
+      const allowed = await hasSubjectAccess(req.user, {
+        id: syllabusItem._id,
+        subjectName: syllabusItem.subjectName,
+        subjectCode: syllabusItem.subjectCode,
+        board: syllabusItem.board,
+        classVal: syllabusItem.class,
+      });
+      if (!allowed) {
+        return res.status(403).json({
+          message: 'An active subscription covering this subject is required to access this chapter.',
+          code: 'SUBSCRIPTION_REQUIRED',
+          subjectName: syllabusItem.subjectName,
+        });
+      }
       const ch = syllabusItem.chapters.id(id);
       const mats = await findMaterialsForScope({
         board: syllabusItem.board,

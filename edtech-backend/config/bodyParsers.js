@@ -10,6 +10,8 @@ import express from 'express';
  * then finds `req.body` already populated and skips the request.
  */
 export const mountBodyParsers = (app) => {
+  // Razorpay webhook signature verification requires the exact raw JSON bytes.
+  app.use('/api/subscriptions/webhook', express.raw({ type: 'application/json' }));
   // AI chat accepts a photo or voice recording as base64.
   app.use('/api/ai', express.json({ limit: '10mb' }));
   // A whole-subject PDF import posts the detected structure and the builder's whole

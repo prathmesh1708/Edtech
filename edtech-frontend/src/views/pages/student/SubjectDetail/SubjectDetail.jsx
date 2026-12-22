@@ -53,23 +53,26 @@ const SubjectDetail = () => {
     materials = [],
     fetchChapters,
     chapterError,
+    subscriptionRequired,
+    subscriptionLoading,
     loading,
     selectedBoard,
     selectedStateBoard,
     selectedClass,
-    userSubscriptionStatus
   } = useSyllabusController();
 
   useEffect(() => {
-    if (userSubscriptionStatus !== 'ACTIVE') {
-      alert('Subscription plan required to access course content! Redirecting to Subscription Plans...');
-      navigate(ROUTES.MY_SYLLABUS);
-      return;
-    }
+    if (subscriptionLoading) return;
     if (subjectId) {
       fetchChapters(subjectId);
     }
-  }, [subjectId, fetchChapters, userSubscriptionStatus, navigate]);
+  }, [subjectId, fetchChapters, subscriptionLoading]);
+
+  useEffect(() => {
+    if (subscriptionRequired) {
+      navigate(ROUTES.MY_SYLLABUS, { replace: true });
+    }
+  }, [subscriptionRequired, navigate]);
 
   const safeSubjects = Array.isArray(subjects) ? subjects : [];
   const safeChapters = Array.isArray(chapters) ? chapters : [];

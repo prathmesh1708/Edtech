@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, BookOpen, Clock, Activity, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Users, BookOpen, Activity, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
@@ -138,14 +138,6 @@ const Dashboard = () => {
           trend={kpis?.totalSyllabusesTrend}
           loading={loading}
           onClick={() => navigate('/admin/syllabus/subjects')}
-        />
-        <StatCard 
-          title="Avg. Study Time" 
-          value={kpis?.avgStudyTime ?? '—'}
-          icon={Clock}
-          trend={kpis?.avgStudyTimeTrend}
-          loading={loading}
-          onClick={() => navigate('/admin/educational-insights')}
         />
         <StatCard 
           title="Platform Engagement" 

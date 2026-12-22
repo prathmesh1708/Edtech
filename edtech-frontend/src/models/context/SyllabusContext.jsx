@@ -15,16 +15,98 @@ export const useSyllabusState = () => {
 const DEFAULT_PRICING = {
   perSubjectMonthly: 499,
   perSubjectQuarterly: 1299,
-  perSubjectYearly: 3999
+  perSubjectYearly: 3999,
 };
 
 const DEFAULT_CYCLE_SETTINGS = {
   quarterlyDiscount: 10,
-  yearlyDiscount: 20
+  yearlyDiscount: 20,
+};
+
+const EMPTY_ENTITLEMENTS = {
+  hasActiveSubscription: false,
+  allAccess: false,
+  activePlanIds: [],
+  activeSubscriptionIds: [],
+  allowedSubjectIds: [],
+  allowedSubjects: [],
+  allowedClasses: [],
+  expiresAt: null,
+};
+
+const normBoardVal = (b) => {
+  const s = String(b || '').trim().toLowerCase();
+  if (!s) return '';
+  if (s.includes('cbse')) return 'cbse';
+  if (s.includes('icse')) return 'icse';
+  if (s.startsWith('state-')) return s;
+  if (s === 'mp' || s === 'up') return `state-${s}`;
+  return s;
+};
+
+const normClassVal = (c) => {
+  const m = String(c ?? '').match(/\d+/);
+  return m ? String(Number(m[0])) : '';
+};
+
+const cleanSubj = (v) =>
+  String(v || '')
+    .toLowerCase()
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const subCoversSubject = (sub, subjectInfo) => {
+  if (!sub || sub.status !== 'active') return false;
+  if (sub.expiresAt && new Date(sub.expiresAt) <= new Date()) return false;
+
+  const subBoard = String(sub.board || 'all').trim().toLowerCase();
+  const infoBoard = normBoardVal(subjectInfo?.board);
+  if (subBoard && subBoard !== 'all' && infoBoard && normBoardVal(subBoard) !== infoBoard) {
+    return false;
+  }
+
+  const tc = String(sub.targetClass || 'All Classes').trim().toLowerCase();
+  const allCls = !tc || tc === 'all' || tc.includes('all classes');
+  if (!allCls) {
+    const subClass = sub.normalizedClass || normClassVal(sub.targetClass);
+    const infoClass = normClassVal(subjectInfo?.classLevel ?? subjectInfo?.class ?? subjectInfo?.classId);
+    if (subClass && infoClass && subClass !== infoClass) {
+      return false;
+    }
+  }
+
+  const ts = String(sub.targetSubject || 'All Subjects').trim().toLowerCase();
+  if (!ts || ts === 'all' || ts.includes('all subjects') || ts.includes('all classes')) {
+    return true;
+  }
+
+  const id = subjectInfo?.id || subjectInfo?._id;
+  if (id && Array.isArray(sub.subjectIds) && sub.subjectIds.some((sid) => String(sid) === String(id))) {
+    return true;
+  }
+
+  const targets = Array.isArray(sub.selectedSubjects) && sub.selectedSubjects.length > 0
+    ? sub.selectedSubjects
+    : String(sub.targetSubject || '').split(',').map((s) => s.trim()).filter(Boolean);
+
+  const rawName = String(subjectInfo?.name || subjectInfo?.subjectName || '').trim().toLowerCase();
+  const cName = cleanSubj(rawName);
+  const rawCode = String(subjectInfo?.code || subjectInfo?.subjectCode || '').trim().toLowerCase();
+
+  return targets.some((entry) => {
+    const t = String(entry || '').trim().toLowerCase();
+    if (!t) return false;
+    const cT = cleanSubj(t);
+    if (rawName && (rawName === t || rawName.includes(t) || t.includes(rawName))) return true;
+    if (cName && cT && (cName === cT || cName.includes(cT) || cT.includes(cName))) return true;
+    if (rawCode && (rawCode === t || rawCode.includes(t))) return true;
+    return false;
+  });
 };
 
 export const SyllabusProvider = ({ children }) => {
-  const { user } = useAuth();
+  const { user, token, isAdmin } = useAuth();
 
   const [selectedBoard, setSelectedBoard] = useState(() => {
     return user?.board ? user.board.toLowerCase() : 'cbse';
@@ -38,34 +120,29 @@ export const SyllabusProvider = ({ children }) => {
     const n = String(user?.classId ?? '').match(/\d+/)?.[0];
     return n && Number(n) >= 1 && Number(n) <= 12 ? String(Number(n)) : null;
   });
+
   const [subjects, setSubjects] = useState([]);
   const [plans, setPlans] = useState([]);
   const [plansLoading, setPlansLoading] = useState(true);
-  const [selectedPlanId, setSelectedPlanId] = useState(() => {
-    return localStorage.getItem('selected_subscription_plan_id') || 'PLAN001';
-  });
 
-  // User Payment and Subscription State
-  const [userSubscriptionStatus, setUserSubscriptionStatus] = useState(() => {
-    return localStorage.getItem('user_payment_status') || 'ACTIVE'; // default ACTIVE for smooth preview
-  });
+  // Authoritative subscription state hydrated from MongoDB for the signed-in account.
+  const [activeSubscriptions, setActiveSubscriptions] = useState([]);
+  const [subscriptionHistory, setSubscriptionHistory] = useState([]);
+  const [entitlements, setEntitlements] = useState(EMPTY_ENTITLEMENTS);
+  const [subscriptionLoading, setSubscriptionLoading] = useState(false);
   const [paymentMessage, setPaymentMessage] = useState('');
+  const [paymentMessageType, setPaymentMessageType] = useState(null); // 'success' | 'error' | null
+  const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState(null);
 
-  // Subject Pricing rates (managed by Admin)
-  const [subjectPricing, setSubjectPricing] = useState(() => {
-    const saved = localStorage.getItem('admin_subject_pricing');
-    return saved ? JSON.parse(saved) : DEFAULT_PRICING;
-  });
-
-  // Billing Cycle Discount Rules (managed by Admin)
-  const [cycleSettings, setCycleSettings] = useState(() => {
-    const saved = localStorage.getItem('admin_billing_cycle_settings');
-    return saved ? JSON.parse(saved) : DEFAULT_CYCLE_SETTINGS;
-  });
+  // Subject Pricing rates & discount rules (loaded from backend BillingSettings)
+  const [subjectPricing, setSubjectPricing] = useState(DEFAULT_PRICING);
+  const [cycleSettings, setCycleSettings] = useState(DEFAULT_CYCLE_SETTINGS);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  // Sync board/class selection when the logged-in user changes.
   useEffect(() => {
     const n = String(user?.classId ?? '').match(/\d+/)?.[0];
     if (n && Number(n) >= 1 && Number(n) <= 12) {
@@ -82,6 +159,57 @@ export const SyllabusProvider = ({ children }) => {
     }
   }, [user?.classId, user?.board]);
 
+  // Clear legacy un-scoped localStorage keys from older builds so stale status never interferes.
+  useEffect(() => {
+    try {
+      localStorage.removeItem('user_payment_status');
+      localStorage.removeItem('selected_subscription_plan_id');
+      localStorage.removeItem('admin_subscription_plans');
+      localStorage.removeItem('admin_subscriptions_list');
+    } catch {
+      // ignore storage access issues
+    }
+  }, []);
+
+  const applySubscriptionPayload = useCallback((data) => {
+    const active = Array.isArray(data?.activeSubscriptions) ? data.activeSubscriptions : [];
+    const history = Array.isArray(data?.history) ? data.history : [];
+    const nextEnt = data?.entitlements || EMPTY_ENTITLEMENTS;
+    setActiveSubscriptions(active);
+    setSubscriptionHistory(history);
+    setEntitlements(nextEnt);
+    const firstActivePlanId = active.find((s) => s.plan)?.plan || active[0]?._id || null;
+    setSelectedPlanId(firstActivePlanId ? String(firstActivePlanId) : null);
+  }, []);
+
+  const fetchMySubscriptions = useCallback(async () => {
+    if (!token || !user?._id) {
+      setActiveSubscriptions([]);
+      setSubscriptionHistory([]);
+      setEntitlements(EMPTY_ENTITLEMENTS);
+      setSelectedPlanId(null);
+      setSubscriptionLoading(false);
+      return;
+    }
+
+    setSubscriptionLoading(true);
+    try {
+      const res = await subscriptionService.getMySubscriptions();
+      applySubscriptionPayload(res.data);
+    } catch (err) {
+      console.error('Could not fetch student subscriptions from backend:', err);
+    } finally {
+      setSubscriptionLoading(false);
+    }
+  }, [token, user?._id, applySubscriptionPayload]);
+
+  // Hydrate whenever user logs in, switches accounts, or reloads. Clear banners on account change.
+  useEffect(() => {
+    setPaymentMessage('');
+    setPaymentMessageType(null);
+    fetchMySubscriptions();
+  }, [user?._id, token, fetchMySubscriptions]);
+
   const fetchSubjects = useCallback(async () => {
     if (!selectedBoard || !selectedClass) return;
     setLoading(true);
@@ -97,7 +225,7 @@ export const SyllabusProvider = ({ children }) => {
       }
 
       if (subjectList.length > 0) {
-        const formattedSubjects = subjectList.map(item => ({
+        const formattedSubjects = subjectList.map((item) => ({
           id: item._id || item.id,
           name: item.subjectName || item.name,
           code: item.subjectCode || item.code,
@@ -111,7 +239,8 @@ export const SyllabusProvider = ({ children }) => {
           price: item.price ?? 0,
           quarterlyDiscount: item.quarterlyDiscount ?? 10,
           yearlyDiscount: item.yearlyDiscount ?? 20,
-          rawItem: item
+          unlocked: Boolean(item.unlocked),
+          rawItem: item,
         }));
         setSubjects(formattedSubjects);
       } else {
@@ -130,19 +259,10 @@ export const SyllabusProvider = ({ children }) => {
     setPlansLoading(true);
     try {
       const res = await subscriptionService.getPlans();
-      const backendPlans = Array.isArray(res.data) ? res.data : [];
-      const localRaw = localStorage.getItem('admin_subscription_plans');
-      const localPlans = localRaw ? JSON.parse(localRaw) : [];
-      const customPlans = Array.isArray(localPlans) ? localPlans.filter((p) => p.isCustom) : [];
-      setPlans([...customPlans, ...backendPlans]);
+      setPlans(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error('Could not fetch subscription plans:', err);
-      const localAdminPlans = localStorage.getItem('admin_subscription_plans');
-      if (localAdminPlans) {
-        setPlans(JSON.parse(localAdminPlans));
-      } else {
-        setPlans([]);
-      }
+      setPlans([]);
     } finally {
       setPlansLoading(false);
     }
@@ -153,38 +273,29 @@ export const SyllabusProvider = ({ children }) => {
       const res = await subscriptionService.getSubjectPricing();
       if (res.data) {
         setSubjectPricing(res.data);
-        if (res.data.quarterlyDiscount !== undefined || res.data.yearlyDiscount !== undefined) {
-          setCycleSettings({
-            quarterlyDiscount: res.data.quarterlyDiscount ?? 10,
-            yearlyDiscount: res.data.yearlyDiscount ?? 20,
-          });
-        }
-        return;
+        setCycleSettings({
+          quarterlyDiscount: res.data.quarterlyDiscount ?? 10,
+          yearlyDiscount: res.data.yearlyDiscount ?? 20,
+        });
       }
     } catch (err) {
       console.warn('Could not fetch subject pricing or cycles from backend:', err);
-    }
-    try {
-      const saved = localStorage.getItem('admin_subject_pricing');
-      if (saved) setSubjectPricing(JSON.parse(saved));
-      const savedCycles = localStorage.getItem('admin_billing_cycle_settings');
-      if (savedCycles) setCycleSettings(JSON.parse(savedCycles));
-    } catch (err) {
-      console.warn('Could not read local pricing fallback:', err);
     }
   }, []);
 
   useEffect(() => {
     fetchSubjects();
+  }, [fetchSubjects, activeSubscriptions.length]);
+
+  useEffect(() => {
     fetchPlans();
     fetchSubjectPricing();
-  }, [fetchSubjects, fetchPlans, fetchSubjectPricing]);
+  }, [fetchPlans, fetchSubjectPricing]);
 
-  const updatePricingByAdmin = useCallback((newPricing) => {
+  const updatePricingByAdmin = useCallback(async (newPricing) => {
     setSubjectPricing(newPricing);
-    localStorage.setItem('admin_subject_pricing', JSON.stringify(newPricing));
     try {
-      subscriptionService.updateSubjectPricing(newPricing);
+      await subscriptionService.updateSubjectPricing(newPricing);
     } catch (e) {
       console.warn('Could not sync pricing to backend:', e.message);
     }
@@ -192,166 +303,153 @@ export const SyllabusProvider = ({ children }) => {
 
   const selectPlan = useCallback((planId) => {
     setSelectedPlanId(planId);
-    localStorage.setItem('selected_subscription_plan_id', planId);
   }, []);
 
-  const logAdminTransaction = useCallback((plan, status) => {
-    const today = new Date().toISOString().split('T')[0];
-    const expiryDateObj = new Date();
-    expiryDateObj.setDate(expiryDateObj.getDate() + 30);
-    const expiry = expiryDateObj.toISOString().split('T')[0];
+  // Derive legacy status string cleanly from DB-backed active subscriptions.
+  const userSubscriptionStatus = useMemo(() => {
+    if (isAdmin || activeSubscriptions.length > 0 || entitlements.hasActiveSubscription) return 'ACTIVE';
+    if (subscriptionLoading) return 'LOADING';
+    return 'NONE';
+  }, [isAdmin, activeSubscriptions.length, entitlements.hasActiveSubscription, subscriptionLoading]);
 
-    const newSubRecord = {
-      id: `SUB${Math.floor(1000 + Math.random() * 9000)}`,
-      studentName: user?.name || 'Student',
-      planName: plan.name || 'Custom Subject Plan',
-      targetClass: plan.targetClass || `Class ${selectedClass}`,
-      targetSubject: plan.targetSubject || 'All Subjects',
-      purchaseDate: today,
-      expiryDate: status === 'Active' ? expiry : today,
-      price: plan.price || 499,
-      status: status
-    };
+  const isSubjectUnlocked = useCallback((subjectOrId) => {
+    if (isAdmin) return true;
+    if (!subjectOrId) return false;
+    const subjObj = typeof subjectOrId === 'object'
+      ? subjectOrId
+      : subjects.find((s) => String(s.id) === String(subjectOrId) || String(s._id) === String(subjectOrId));
 
-    const savedSubs = localStorage.getItem('admin_subscriptions_list');
-    const existingList = savedSubs ? JSON.parse(savedSubs) : [];
-    const updatedList = [newSubRecord, ...existingList];
-    localStorage.setItem('admin_subscriptions_list', JSON.stringify(updatedList));
+    if (subjObj?.unlocked === true) return true;
+    if (activeSubscriptions.length === 0) return false;
 
-    window.dispatchEvent(new Event('admin_subscription_updated'));
-  }, [user?.name, selectedClass]);
+    const targetInfo = subjObj || { id: subjectOrId };
+    return activeSubscriptions.some((sub) => subCoversSubject(sub, targetInfo));
+  }, [isAdmin, activeSubscriptions, subjects]);
+
+  const subjectsWithAccess = useMemo(() => {
+    return subjects.map((s) => ({
+      ...s,
+      unlocked: isAdmin || s.unlocked || activeSubscriptions.some((sub) => subCoversSubject(sub, s)),
+    }));
+  }, [subjects, isAdmin, activeSubscriptions]);
+
+  const startOrderCheckout = useCallback(async (orderPayload, displayPlanName, onCompleted) => {
+    if (!token || !user?._id) {
+      setPaymentMessageType('error');
+      setPaymentMessage('Please log in to your account before making a payment.');
+      if (onCompleted) onCompleted(false);
+      return;
+    }
+
+    setPaymentProcessing(true);
+    setPaymentMessage('');
+    setPaymentMessageType(null);
+
+    try {
+      const orderRes = await subscriptionService.createOrder(orderPayload);
+      const data = orderRes.data;
+
+      if (data?.freeActivated) {
+        applySubscriptionPayload(data);
+        setPaymentMessageType('success');
+        setPaymentMessage(`Plan activated! ${data.subscription?.planName || displayPlanName} is now active on your account.`);
+        await fetchSubjects();
+        await fetchPlans();
+        setPaymentProcessing(false);
+        if (onCompleted) onCompleted(true);
+        return;
+      }
+
+      await openRazorpayCheckout({
+        orderId: data.orderId,
+        keyId: data.keyId,
+        currency: data.currency || 'INR',
+        planName: data.planName || displayPlanName,
+        amount: data.amount,
+        amountPaise: data.amountPaise,
+        studentName: user?.name || 'Student',
+        studentEmail: user?.email || '',
+        studentContact: user?.phone || '',
+        mockMode: Boolean(data.mockMode),
+        onSuccess: async (res) => {
+          try {
+            const verifyRes = await subscriptionService.verifyPayment({
+              razorpay_order_id: res.razorpay_order_id,
+              razorpay_payment_id: res.razorpay_payment_id,
+              razorpay_signature: res.razorpay_signature,
+            });
+            applySubscriptionPayload(verifyRes.data);
+            setPaymentMessageType('success');
+            setPaymentMessage(
+              `Payment Verified & Saved! ₹${data.amount} paid via Razorpay (ID: ${res.razorpay_payment_id}). Your subjects are now permanently unlocked for your account.`
+            );
+            await fetchSubjects();
+            await fetchPlans();
+            if (onCompleted) onCompleted(true);
+          } catch (verifyErr) {
+            setPaymentMessageType('error');
+            setPaymentMessage(
+              verifyErr?.response?.data?.message || 'Payment verification failed on the server. Existing active plans remain unchanged.'
+            );
+            if (onCompleted) onCompleted(false);
+          } finally {
+            setPaymentProcessing(false);
+          }
+        },
+        onFailure: async (err) => {
+          try {
+            await subscriptionService.cancelOrder(data.orderId, err?.reason || 'Canceled by user');
+          } catch {
+            // Non-blocking audit log update; existing active plans are never touched.
+          }
+          setPaymentMessageType('error');
+          setPaymentMessage(
+            `Payment canceled or failed (${err?.reason || 'Transaction Declined'}). ${
+              activeSubscriptions.length > 0 ? 'Your existing active plans remain unlocked.' : 'No subjects were unlocked.'
+            }`
+          );
+          setPaymentProcessing(false);
+          if (onCompleted) onCompleted(false);
+        },
+      });
+    } catch (err) {
+      setPaymentMessageType('error');
+      setPaymentMessage(err?.response?.data?.message || err?.message || 'Could not start payment checkout.');
+      setPaymentProcessing(false);
+      if (onCompleted) onCompleted(false);
+    }
+  }, [token, user, applySubscriptionPayload, fetchSubjects, fetchPlans, activeSubscriptions.length]);
 
   const initiateRazorpayPayment = useCallback((plan, onCompleted) => {
-    openRazorpayCheckout({
-      planName: plan.name,
-      amount: plan.price || 499,
-      studentName: user?.name || 'Student',
-      studentEmail: user?.email || '',
-      onSuccess: (res) => {
-        const planId = plan._id || plan.id;
-        setSelectedPlanId(planId);
-        localStorage.setItem('selected_subscription_plan_id', planId);
-        setUserSubscriptionStatus('ACTIVE');
-        localStorage.setItem('user_payment_status', 'ACTIVE');
-        setPaymentMessage(`Payment Successful! ₹${res.amount} paid via Razorpay (ID: ${res.paymentId}). Your subscription is active and selected subjects are unlocked.`);
-        logAdminTransaction(plan, 'Active');
-        if (onCompleted) onCompleted(true);
-      },
-      onFailure: (err) => {
-        setUserSubscriptionStatus('FAILED');
-        localStorage.setItem('user_payment_status', 'FAILED');
-        setPaymentMessage(`Payment Failed / Canceled via Razorpay (${err.reason || 'Transaction Declined'}). No subjects unlocked.`);
-        logAdminTransaction(plan, 'Canceled');
-        if (onCompleted) onCompleted(false);
-      }
-    });
-  }, [user?.name, user?.email, logAdminTransaction]);
+    if (!plan) return;
+    const planId = plan._id || plan.id;
+    startOrderCheckout({ planId }, plan.name || 'Subscription Plan', onCompleted);
+  }, [startOrderCheckout]);
 
-  // Create & activate custom subject-wise subscription plan with Admin Billing Cycle Rules (%)
-  const createCustomPlan = useCallback((selectedSubjectNames, duration = 'Monthly') => {
+  const createCustomPlan = useCallback((selectedSubjectNames, duration = 'Monthly', onCompleted) => {
     if (!selectedSubjectNames || selectedSubjectNames.length === 0) return;
+    const targetQueryBoard = selectedBoard === 'state' ? selectedStateBoard : selectedBoard;
+    const subjectIds = selectedSubjectNames
+      .map((name) => subjects.find((s) => (s.name || s.subjectName) === name)?.id)
+      .filter(Boolean);
 
-    const savedCycles = localStorage.getItem('admin_billing_cycle_settings');
-    const cycles = savedCycles ? JSON.parse(savedCycles) : DEFAULT_CYCLE_SETTINGS;
-    const savedPricing = localStorage.getItem('admin_subject_pricing');
-    const pricing = savedPricing ? JSON.parse(savedPricing) : DEFAULT_PRICING;
-
-    const baseRate = pricing.perSubjectMonthly || 499;
-    const count = selectedSubjectNames.length;
-    const monthlySubtotal = selectedSubjectNames.reduce((sum, sName) => {
-      const subj = subjects.find((item) => (item.name || item.subjectName) === sName);
-      const p = Number(subj?.price);
-      return sum + (p > 0 ? p : baseRate);
-    }, 0);
-
-    let totalPrice = 0;
-    if (duration === 'Yearly') {
-      const gross = monthlySubtotal * 12;
-      const discount = gross * ((cycles.yearlyDiscount || 20) / 100);
-      totalPrice = Math.round(gross - discount);
-    } else if (duration === 'Quarterly') {
-      const gross = monthlySubtotal * 3;
-      const discount = gross * ((cycles.quarterlyDiscount || 10) / 100);
-      totalPrice = Math.round(gross - discount);
-    } else {
-      totalPrice = monthlySubtotal;
-    }
-
-    const planId = `PLAN-CUSTOM-${Date.now()}`;
-    const subjectListStr = selectedSubjectNames.join(', ');
-
-    const newCustomPlan = {
-      id: planId,
-      _id: planId,
-      name: `Custom Bundle (${count} ${count === 1 ? 'Subject' : 'Subjects'})`,
-      targetClass: `Class ${selectedClass}`,
-      targetSubject: subjectListStr,
-      price: totalPrice,
-      duration: duration,
-      features: `Custom access to ${subjectListStr}, Complete Notes, Practice Papers`,
-      status: 'Active',
-      subscribers: 1,
-      isCustom: true,
-      selectedSubjectList: selectedSubjectNames
-    };
-
-    setPlans(prev => [newCustomPlan, ...prev.filter(p => !p.isCustom)]);
-    const updatedPlans = [newCustomPlan, ...plans.filter(p => !p.isCustom)];
-    localStorage.setItem('admin_subscription_plans', JSON.stringify(updatedPlans));
-
-    initiateRazorpayPayment(newCustomPlan);
-  }, [selectedClass, plans, subjects, initiateRazorpayPayment]);
-
-  // Filter subjects based on selected subscription plan AND payment status
-  const filteredSubjects = useMemo(() => {
-    if (userSubscriptionStatus === 'FAILED') {
-      return [];
-    }
-
-    const activePlan = plans.find(p => (p._id || p.id) === selectedPlanId) || plans[0];
-    if (!activePlan) return subjects;
-
-    const targetSubj = activePlan.targetSubject || 'All Subjects';
-
-    if (targetSubj === 'All Subjects' || targetSubj.toLowerCase().includes('all subjects') || targetSubj.toLowerCase().includes('all classes')) {
-      return subjects;
-    }
-
-    // Build normalized allowed target list from selectedSubjectList array or targetSubject string
-    const rawAllowed = activePlan.selectedSubjectList || targetSubj.split(',').map(s => s.trim());
-    const allowedList = rawAllowed.map(s => String(s).trim().toLowerCase());
-
-    return subjects.filter(s => {
-      const sName = (s.name || s.subjectName || '').toLowerCase();
-      const sCode = (s.code || s.subjectCode || '').toLowerCase();
-      const sRawName = (s.rawItem?.subjectName || '').toLowerCase();
-
-      return allowedList.some(target => {
-        if (!target) return false;
-        const t = target.toLowerCase();
-
-        // Exact match or substring match
-        if (sName.includes(t) || t.includes(sName)) return true;
-        if (sRawName && (sRawName.includes(t) || t.includes(sRawName))) return true;
-        if (sCode && (sCode.includes(t) || t.includes(sCode))) return true;
-
-        // Strip parenthetical codes e.g. "Maths (5585)" -> "maths"
-        const cleanName = sName.replace(/\(.*\)/, '').trim();
-        const cleanTarget = t.replace(/\(.*\)/, '').trim();
-        if (cleanName.includes(cleanTarget) || cleanTarget.includes(cleanName)) return true;
-
-        // Common subject prefix alias matching
-        const tStem = cleanTarget.slice(0, 4);
-        const sStem = cleanName.slice(0, 4);
-        if (tStem.length >= 3 && sStem.length >= 3 && tStem === sStem) return true;
-
-        return false;
-      });
-    });
-  }, [subjects, plans, selectedPlanId, userSubscriptionStatus]);
+    startOrderCheckout(
+      {
+        isCustom: true,
+        selectedSubjects: selectedSubjectNames,
+        subjectIds,
+        board: targetQueryBoard,
+        classId: selectedClass,
+        duration,
+      },
+      `Custom Bundle (${selectedSubjectNames.length} Subjects)`,
+      onCompleted
+    );
+  }, [selectedBoard, selectedStateBoard, selectedClass, subjects, startOrderCheckout]);
 
   const currentPlan = useMemo(() => {
-    return plans.find(p => (p._id || p.id) === selectedPlanId) || plans[0];
+    if (!selectedPlanId) return plans[0] || null;
+    return plans.find((p) => String(p._id || p.id) === String(selectedPlanId)) || plans[0] || null;
   }, [plans, selectedPlanId]);
 
   return (
@@ -362,16 +460,23 @@ export const SyllabusProvider = ({ children }) => {
       setSelectedStateBoard,
       selectedClass,
       setSelectedClass,
-      subjects: filteredSubjects,
-      allSubjects: subjects,
+      subjects: subjectsWithAccess,
+      allSubjects: subjectsWithAccess,
       plans,
       plansLoading,
       selectedPlanId,
       currentPlan,
       subjectPricing,
       cycleSettings,
+      activeSubscriptions,
+      subscriptionHistory,
+      entitlements,
+      subscriptionLoading,
+      paymentProcessing,
       userSubscriptionStatus,
       paymentMessage,
+      paymentMessageType,
+      isSubjectUnlocked,
       updatePricingByAdmin,
       selectPlan,
       createCustomPlan,
@@ -379,7 +484,8 @@ export const SyllabusProvider = ({ children }) => {
       loading,
       error,
       refreshSubjects: fetchSubjects,
-      refreshPlans: fetchPlans
+      refreshPlans: fetchPlans,
+      refreshSubscriptions: fetchMySubscriptions,
     }}>
       {children}
     </SyllabusContext.Provider>

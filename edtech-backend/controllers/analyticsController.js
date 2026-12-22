@@ -45,8 +45,8 @@ export const getAnalyticsData = async (req, res, next) => {
     }
     const totalSyllabusesCount = await Syllabus.countDocuments(syllabusMatch);
 
-    // Subscriptions
-    const activeSubscriptions = await Subscription.find({ status: 'active' });
+    // Subscriptions (only active, non-expired count toward live revenue)
+    const activeSubscriptions = await Subscription.find({ status: 'active', expiresAt: { $gt: new Date() } });
     const totalRevenue = activeSubscriptions.reduce((acc, sub) => acc + (sub.price || 0), 0);
 
     // Todos / Completion estimation
@@ -224,7 +224,7 @@ export const getAnalyticsData = async (req, res, next) => {
         totalActiveLearners: totalActiveLearnersCount.toLocaleString(),
         avgStudyTime: '0h 0m',
         quizCompletionRate: `${quizCompletionRateNum}%`,
-        monthlyRevenue: `$${totalRevenue.toLocaleString()}`,
+        monthlyRevenue: `₹${totalRevenue.toLocaleString('en-IN')}`,
         totalAdmins: totalAdminsCount,
         totalSyllabuses: totalSyllabusesCount,
       },

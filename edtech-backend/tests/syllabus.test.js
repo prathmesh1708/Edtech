@@ -156,7 +156,7 @@ describe('GET /api/syllabus/:id', () => {
       board: 'cbse', class: '7', subjectName: 'Geography', subjectCode: 'GEO-7',
       status: 'Published', chapters: [{ title: 'Chapter 1: Environment' }],
     });
-    const { status, body } = await get(`/api/syllabus/${row._id}`);
+    const { status, body } = await get(`/api/syllabus/${row._id}?preview=true`);
     assert.equal(status, 200);
     assert.equal(body.subjectName, 'Geography');
     assert.equal(String(body.class), '7');

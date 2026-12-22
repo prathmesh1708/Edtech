@@ -4,6 +4,7 @@ import Syllabus from '../models/Syllabus.js';
 import Subject from '../models/Subject.js';
 import User from '../models/User.js';
 import { countChatQuestions } from '../utils/aiCommon.js';
+import { getActiveSubscriptions, subscriptionCoversSubject } from '../utils/entitlements.js';
 import { emailInUse } from '../utils/accounts.js';
 import { boardClassClauses } from './syllabusController.js';
 import { getBoardRegex, normBoard, normClass, classFilterClause } from '../utils/boardClass.js';
@@ -62,6 +63,8 @@ export const getDashboardData = async (req, res, next) => {
     let totalChapters = 0;
     let totalProgressSum = 0;
 
+    const activeSubs = await getActiveSubscriptions(userId);
+
     const subjects = syllabuses.map(item => {
       const key = String(item.subjectName).trim().toLowerCase();
       const scopeKey = `${normBoard(item.board)}|${normClass(item.class) || ''}|${key}`;
@@ -75,6 +78,14 @@ export const getDashboardData = async (req, res, next) => {
       totalChapters += chapterCount;
       totalProgressSum += subjectAvgProgress;
 
+      const unlocked = req.user?.role === 'admin' || activeSubs.some((sub) => subscriptionCoversSubject(sub, {
+        id: item._id,
+        subjectName: item.subjectName,
+        subjectCode: item.subjectCode,
+        board: item.board,
+        classVal: item.class,
+      }));
+
       return {
         id: item._id,
         name: item.subjectName,
@@ -82,7 +93,8 @@ export const getDashboardData = async (req, res, next) => {
         color: item.color || '#4F6EF7',
         chapters: `${chapterCount} ${chapterCount === 1 ? 'Chapter' : 'Chapters'}`,
         chapterCount,
-        progress: subjectAvgProgress
+        progress: subjectAvgProgress,
+        unlocked,
       };
     });
 
@@ -94,6 +106,13 @@ export const getDashboardData = async (req, res, next) => {
       const extChapters = (chaptersMap.get(scopeKey) || []).map(formatExternalChapter);
       const chapterCount = extChapters.length;
       totalChapters += chapterCount;
+      const unlocked = req.user?.role === 'admin' || activeSubs.some((s) => subscriptionCoversSubject(s, {
+        id: sub._id,
+        subjectName: sub.subjectName,
+        subjectCode: sub.subjectCode,
+        board: sub.board,
+        classVal: sub.classId,
+      }));
       subjects.push({
         id: sub._id,
         name: sub.subjectName,
@@ -101,7 +120,8 @@ export const getDashboardData = async (req, res, next) => {
         color: sub.color || '#4F6EF7',
         chapters: `${chapterCount} ${chapterCount === 1 ? 'Chapter' : 'Chapters'}`,
         chapterCount,
-        progress: 0
+        progress: 0,
+        unlocked,
       });
     });
 

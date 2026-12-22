@@ -19,8 +19,34 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import subscriptionService from '../../../../../src/models/services/subscriptionService';
+import studentService from '../../../../../src/models/services/studentService';
 import { SUBJECTS } from '../../../../../src/config/constants';
 import styles from './SubscriptionManagement.module.css';
+
+const toStatusLabel = (status) => {
+  const s = String(status || '').toLowerCase();
+  if (s === 'active') return 'Active';
+  if (s === 'pending') return 'Pending';
+  if (s === 'expired') return 'Expired';
+  if (s === 'canceled') return 'Canceled';
+  if (s === 'failed') return 'Failed';
+  return status || 'Pending';
+};
+
+const toDateInput = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
+};
+
+const normalizeSubRow = (s) => ({
+  ...s,
+  id: s._id || s.id,
+  purchaseDate: toDateInput(s.purchaseDate || s.paidAt || s.startsAt || s.createdAt),
+  expiryDate: toDateInput(s.expiryDate || s.expiresAt),
+  status: toStatusLabel(s.status),
+  price: Number(s.price) || 0,
+});
 
 const CLASS_OPTIONS = [
   'All Classes',
@@ -37,41 +63,36 @@ const SUBJECT_OPTIONS = ['All Subjects', ...SUBJECTS.map(s => s.name)];
 
 const SubscriptionManagement = () => {
   const [activeTab, setActiveTab] = useState('subscriptions'); // 'subscriptions' or 'plans'
-  // Plans load from the API; student subscriptions are not exposed by the API
-  // yet, so the list starts empty rather than with sample subscribers.
   const [subscriptions, setSubscriptions] = useState([]);
+  const [students, setStudents] = useState([]);
   const [plans, setPlans] = useState([]);
 
-  const [subjectPricing, setSubjectPricing] = useState(() => {
-    const saved = localStorage.getItem('admin_subject_pricing');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to load saved subject pricing', e);
-      }
-    }
-    return {
-      perSubjectMonthly: 499,
-      perSubjectQuarterly: 1299,
-      perSubjectYearly: 3999
-    };
+  const [subjectPricing, setSubjectPricing] = useState({
+    perSubjectMonthly: 499,
+    perSubjectQuarterly: 1299,
+    perSubjectYearly: 3999
   });
 
-  const [cycleSettings, setCycleSettings] = useState(() => {
-    const saved = localStorage.getItem('admin_billing_cycle_settings');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to load saved cycle settings', e);
-      }
-    }
-    return { quarterlyDiscount: 10, yearlyDiscount: 20 };
-  });
+  const [cycleSettings, setCycleSettings] = useState({ quarterlyDiscount: 10, yearlyDiscount: 20 });
 
   useEffect(() => {
     let cancelled = false;
+    subscriptionService
+      .getAdminSubscriptions()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.data)) {
+          setSubscriptions(res.data.map(normalizeSubRow));
+        }
+      })
+      .catch(() => {});
+    studentService
+      .getStudentsAdmin()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.data)) {
+          setStudents(res.data);
+        }
+      })
+      .catch(() => {});
     subscriptionService
       .getPlans({ all: true })
       .then((res) => {
@@ -101,16 +122,15 @@ const SubscriptionManagement = () => {
 
   const handleSaveCycleSettings = async (e) => {
     e.preventDefault();
-    localStorage.setItem('admin_billing_cycle_settings', JSON.stringify(cycleSettings));
     try {
       await subscriptionService.updateSubjectPricing({
         ...subjectPricing,
         ...cycleSettings,
       });
+      toast.success('Global Billing Cycle Discounts saved to database!', 'Settings Saved');
     } catch (err) {
-      console.warn('Could not sync billing cycle discounts to backend:', err.message);
+      toast.error(err?.response?.data?.message || 'Could not save billing cycle discounts.', 'Error');
     }
-    toast.success('Global Billing Cycle Discounts updated successfully!', 'Settings Saved');
   };
 
   // Search & Filter (Subscriptions)
@@ -139,8 +159,10 @@ const SubscriptionManagement = () => {
 
   // Sub Form State
   const [subFormData, setSubFormData] = useState({
+    userId: '',
     studentName: '',
-    planName: 'Basic All-Access Pass',
+    planId: '',
+    planName: '',
     purchaseDate: new Date().toISOString().split('T')[0],
     expiryDate: '',
     status: 'Active'
@@ -162,8 +184,10 @@ const SubscriptionManagement = () => {
   // Reset Sub Form
   const resetSubForm = () => {
     setSubFormData({
-      studentName: '',
-      planName: plans[0]?.name || 'Basic All-Access Pass',
+      userId: students[0]?._id || '',
+      studentName: students[0]?.name || '',
+      planId: plans[0]?._id || plans[0]?.id || '',
+      planName: plans[0]?.name || '',
       purchaseDate: new Date().toISOString().split('T')[0],
       expiryDate: '',
       status: 'Active'
@@ -217,53 +241,42 @@ const SubscriptionManagement = () => {
   };
 
   // Sub Handlers
-  const handleAddSubSubmit = (e) => {
+  const handleAddSubSubmit = async (e) => {
     e.preventDefault();
-    if (!subFormData.studentName || !subFormData.purchaseDate || !subFormData.expiryDate) {
-      toast.error('Please fill in all required fields.', 'Validation Error');
+    const selectedPlan = plans.find(p => p.name === subFormData.planName || String(p._id || p.id) === String(subFormData.planId));
+    if (!subFormData.userId || !selectedPlan || !subFormData.purchaseDate || !subFormData.expiryDate) {
+      toast.error('Please select a student, plan, and dates.', 'Validation Error');
       return;
     }
 
-    const nextIdNum = Math.max(...subscriptions.map(s => parseInt(s.id.replace('SUB', '')) || 0), 0) + 1;
-    const formattedId = `SUB${String(nextIdNum).padStart(3, '0')}`;
-
-    const selectedPlan = plans.find(p => p.name === subFormData.planName);
-    if (!selectedPlan) {
-      toast.error('Select a subscription plan before saving.', 'Validation Error');
-      return;
+    try {
+      const res = await subscriptionService.createAdminSubscription({
+        userId: subFormData.userId,
+        planId: selectedPlan._id || selectedPlan.id,
+        purchaseDate: subFormData.purchaseDate,
+        expiryDate: subFormData.expiryDate,
+        status: subFormData.status,
+      });
+      const saved = normalizeSubRow(res.data);
+      setSubscriptions(prev => [saved, ...prev]);
+      const refreshedPlans = await subscriptionService.getPlans({ all: true });
+      if (Array.isArray(refreshedPlans?.data)) {
+        setPlans(refreshedPlans.data.map((p) => ({ ...p, id: p._id || p.id })));
+      }
+      setIsAddSubModalOpen(false);
+      resetSubForm();
+      toast.success(`Subscription for ${saved.studentName} saved to database.`, 'Subscription Created');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to create subscription.', 'Error');
     }
-    const pricePaid = selectedPlan.price;
-    const duration = selectedPlan.duration;
-    const targetClass = selectedPlan.targetClass || 'All Classes';
-    const targetSubject = selectedPlan.targetSubject || 'All Subjects';
-
-    const newSub = {
-      id: formattedId,
-      ...subFormData,
-      targetClass,
-      targetSubject,
-      price: pricePaid,
-      duration: duration
-    };
-
-    setSubscriptions(prev => [newSub, ...prev]);
-
-    // Increment plan subscriber count
-    if (selectedPlan) {
-      setPlans(prevPlans =>
-        prevPlans.map(p => p.id === selectedPlan.id ? { ...p, subscribers: (p.subscribers || 0) + 1 } : p)
-      );
-    }
-
-    setIsAddSubModalOpen(false);
-    resetSubForm();
-    toast.success(`Subscription for ${newSub.studentName} has been created.`, 'Subscription Created');
   };
 
   const handleEditSubClick = (sub) => {
     setCurrentSub(sub);
     setSubFormData({
+      userId: sub.user?._id || sub.user || '',
       studentName: sub.studentName,
+      planId: sub.plan || '',
       planName: sub.planName,
       purchaseDate: sub.purchaseDate,
       expiryDate: sub.expiryDate,
@@ -272,47 +285,34 @@ const SubscriptionManagement = () => {
     setIsEditSubModalOpen(true);
   };
 
-  const handleEditSubSubmit = (e) => {
+  const handleEditSubSubmit = async (e) => {
     e.preventDefault();
-    if (!subFormData.studentName || !subFormData.purchaseDate || !subFormData.expiryDate) {
+    if (!subFormData.purchaseDate || !subFormData.expiryDate) {
       toast.error('Please fill in all required fields.', 'Validation Error');
       return;
     }
+    const selectedPlan = plans.find(p => p.name === subFormData.planName || String(p._id || p.id) === String(subFormData.planId));
 
-    const selectedPlan = plans.find(p => p.name === subFormData.planName);
-    if (!selectedPlan) {
-      toast.error('Select a subscription plan before saving.', 'Validation Error');
-      return;
+    try {
+      const res = await subscriptionService.updateAdminSubscription(currentSub.id, {
+        planId: selectedPlan?._id || selectedPlan?.id,
+        planName: subFormData.planName,
+        purchaseDate: subFormData.purchaseDate,
+        expiryDate: subFormData.expiryDate,
+        status: subFormData.status,
+      });
+      const updated = normalizeSubRow(res.data);
+      setSubscriptions(prev => prev.map(s => s.id === currentSub.id ? updated : s));
+      const refreshedPlans = await subscriptionService.getPlans({ all: true });
+      if (Array.isArray(refreshedPlans?.data)) {
+        setPlans(refreshedPlans.data.map((p) => ({ ...p, id: p._id || p.id })));
+      }
+      setIsEditSubModalOpen(false);
+      resetSubForm();
+      toast.success(`Subscription details for ${updated.studentName} updated.`, 'Subscription Updated');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to update subscription.', 'Error');
     }
-    const pricePaid = selectedPlan.price;
-    const duration = selectedPlan.duration;
-    const targetClass = selectedPlan.targetClass || 'All Classes';
-    const targetSubject = selectedPlan.targetSubject || 'All Subjects';
-
-    // Adjust subscriber counts if plan changed
-    if (currentSub.planName !== subFormData.planName) {
-      setPlans(prevPlans =>
-        prevPlans.map(p => {
-          if (p.name === currentSub.planName) return { ...p, subscribers: Math.max(0, (p.subscribers || 0) - 1) };
-          if (p.name === subFormData.planName) return { ...p, subscribers: (p.subscribers || 0) + 1 };
-          return p;
-        })
-      );
-    }
-
-    setSubscriptions(prev =>
-      prev.map(s => s.id === currentSub.id ? {
-        ...s,
-        ...subFormData,
-        targetClass,
-        targetSubject,
-        price: pricePaid,
-        duration: duration
-      } : s)
-    );
-    setIsEditSubModalOpen(false);
-    resetSubForm();
-    toast.success(`Subscription details for ${subFormData.studentName} updated.`, 'Subscription Updated');
   };
 
   const handleDeleteSubClick = (sub) => {
@@ -320,17 +320,20 @@ const SubscriptionManagement = () => {
     setIsDeleteSubModalOpen(true);
   };
 
-  const handleDeleteSubConfirm = () => {
-    setSubscriptions(prev => prev.filter(s => s.id !== currentSub.id));
-
-    // Decrement plan subscriber count
-    setPlans(prevPlans =>
-      prevPlans.map(p => p.name === currentSub.planName ? { ...p, subscribers: Math.max(0, (p.subscribers || 0) - 1) } : p)
-    );
-
-    setIsDeleteSubModalOpen(false);
-    toast.success(`Subscription ${currentSub.id} has been removed.`, 'Subscription Deleted');
-    setCurrentSub(null);
+  const handleDeleteSubConfirm = async () => {
+    try {
+      await subscriptionService.deleteAdminSubscription(currentSub.id);
+      setSubscriptions(prev => prev.filter(s => s.id !== currentSub.id));
+      const refreshedPlans = await subscriptionService.getPlans({ all: true });
+      if (Array.isArray(refreshedPlans?.data)) {
+        setPlans(refreshedPlans.data.map((p) => ({ ...p, id: p._id || p.id })));
+      }
+      setIsDeleteSubModalOpen(false);
+      toast.success(`Subscription removed from database.`, 'Subscription Deleted');
+      setCurrentSub(null);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to delete subscription.', 'Error');
+    }
   };
 
   // Plan Handlers
@@ -912,16 +915,28 @@ const SubscriptionManagement = () => {
             <form onSubmit={handleAddSubSubmit}>
               <div className={styles.modalBody}>
                 <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Student Full Name *</label>
-                  <input
-                    type="text"
-                    name="studentName"
+                  <label className={styles.formLabel}>Select Student Account *</label>
+                  <select
+                    name="userId"
                     required
-                    placeholder="Student's full name"
-                    className={styles.formInput}
-                    value={subFormData.studentName}
-                    onChange={handleSubInputChange}
-                  />
+                    className={styles.formSelect}
+                    value={subFormData.userId}
+                    onChange={(e) => {
+                      const st = students.find((s) => String(s._id) === String(e.target.value));
+                      setSubFormData((prev) => ({
+                        ...prev,
+                        userId: e.target.value,
+                        studentName: st?.name || '',
+                      }));
+                    }}
+                  >
+                    <option value="">Select a student</option>
+                    {students.map((st) => (
+                      <option key={st._id} value={st._id}>
+                        {st.name} ({st.email || st.phone || st.studentId || st._id})
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className={styles.formGroup}>
@@ -1098,7 +1113,7 @@ const SubscriptionManagement = () => {
             <div className={styles.modalBody}>
               <p>Are you sure you want to cancel the subscription of student <strong>{currentSub?.studentName}</strong> (ID: {currentSub?.id})?</p>
               <p style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--text-xs)' }}>
-                This action is simulated and will only affect local memory. The changes will reset on page reload.
+                This removes the subscription record from MongoDB and immediately updates the student's access.
               </p>
             </div>
             <div className={styles.modalFooter}>

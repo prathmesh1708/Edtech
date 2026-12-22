@@ -16,12 +16,10 @@ import styles from './StudentDashboard.module.css';
 
 const StudentDashboard = () => {
   const { user } = useAuth();
-  const { userSubscriptionStatus } = useSyllabusState();
+  const { isSubjectUnlocked } = useSyllabusState();
   const navigate = useNavigate();
 
-  const isSubscribed = userSubscriptionStatus === 'ACTIVE';
-
-  const currentUser = user || { name: 'Aarav Sharma', classId: '10', board: 'CBSE' };
+  const currentUser = user || { name: 'Student', classId: '', board: 'CBSE' };
 
   // Dynamic state initialized for logged in student
   const [loading, setLoading] = useState(true);
@@ -137,12 +135,12 @@ const StudentDashboard = () => {
     }
   };
 
-  const handleSubjectClick = (subjectId) => {
-    if (!isSubscribed) {
-      alert('Subscription plan required to access course content! Redirecting to Subscription Plans...');
+  const handleSubjectClick = (subj) => {
+    const unlocked = isSubjectUnlocked(subj);
+    if (!unlocked) {
       navigate(ROUTES.MY_SYLLABUS);
     } else {
-      navigate(generateRoute(ROUTES.SUBJECT_DETAIL, { subjectId }));
+      navigate(generateRoute(ROUTES.SUBJECT_DETAIL, { subjectId: subj.id || subj._id }));
     }
   };
 
@@ -322,11 +320,13 @@ const StudentDashboard = () => {
           </div>
         ) : subjects.length > 0 ? (
           <div className={`${styles.subjectsGrid} responsive-grid-3`}>
-            {subjects.map((subj) => (
+            {subjects.map((subj) => {
+              const unlocked = isSubjectUnlocked(subj);
+              return (
               <div
                 key={subj.id}
                 className={`${styles.subjectCard} subject-card-hover`}
-                onClick={() => handleSubjectClick(subj.id)}
+                onClick={() => handleSubjectClick(subj)}
                 style={{ cursor: 'pointer', position: 'relative' }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -339,7 +339,7 @@ const StudentDashboard = () => {
                       <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>{subj.chapters}</span>
                     </div>
                   </div>
-                  {!isSubscribed && (
+                  {!unlocked && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--color-error)', padding: '3px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: '700' }}>
                       <Lock size={12} />
                       <span>Locked</span>
@@ -357,8 +357,8 @@ const StudentDashboard = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', color: isSubscribed ? (subj.color || 'var(--color-accent)') : 'var(--color-error)', fontSize: 'var(--text-xs)', fontWeight: '700', gap: '4px' }}>
-                  {isSubscribed ? (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', color: unlocked ? (subj.color || 'var(--color-accent)') : 'var(--color-error)', fontSize: 'var(--text-xs)', fontWeight: '700', gap: '4px' }}>
+                  {unlocked ? (
                     <>
                       <span>Continue Study</span>
                       <ChevronRight size={14} />
@@ -371,7 +371,8 @@ const StudentDashboard = () => {
                   )}
                 </div>
               </div>
-            ))}
+            );
+            })}
           </div>
         ) : (
           <div className={styles.emptySubjectsBox}>

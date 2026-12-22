@@ -1,23 +1,4 @@
-/* =============================================
-   Study Wisely — Portal session storage
 
-   The admin console and the student app are one SPA on one origin, so they
-   share one localStorage. A single pair of keys therefore meant the newest
-   sign-in overwrote whoever else was signed in: logging into /admin replaced
-   the student's token and profile, and because api.js re-reads the token on
-   every request and AuthContext re-reads the profile on every load, the
-   student's own tab silently became the admin — and was then redirected into
-   the admin console by the guards in portalAccess.js.
-
-   Each portal gets its own slot instead, so an admin and a student can be
-   signed in side by side in one browser and neither can clobber the other.
-
-   Which slot is used depends on the side of the call:
-     - writing  → the role of the account signing in (portalForRole), so an
-                  admin lands in the admin slot whichever form they used.
-     - reading  → the path being viewed (portalForPath), so the admin console
-                  reads the admin and the student app reads the student.
-   ============================================= */
 
 import { isAdminRole } from './portalAccess.js';
 
@@ -118,7 +99,7 @@ export const clearSession = (portal) => {
  * belongs to, then removes the old keys. Returns the portal it landed in, or
  * null if there was nothing usable to move. A slot that already holds a
  * session wins, since that one is current. Safe to call on every load.
- */
+ */ 
 export const migrateLegacySession = () => {
   const store = storage();
   if (!store) return null;

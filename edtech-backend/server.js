@@ -12,6 +12,7 @@ import syllabusManagementRoutes from './routes/syllabusManagementRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import bannerRoutes from './routes/bannerRoutes.js';
 import subscriptionPlanRoutes from './routes/subscriptionPlanRoutes.js';
+import subscriptionRoutes from './routes/subscriptionRoutes.js';
 import dikshaRoutes from './routes/dikshaRoutes.js';
 import policyRoutes from './routes/policyRoutes.js';
 import aiTutorRoutes from './routes/aiTutorRoutes.js';
@@ -85,6 +86,7 @@ app.use('/api/syllabus-management', syllabusManagementRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/banners', bannerRoutes);
 app.use('/api/subscription-plans', subscriptionPlanRoutes);
+app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/diksha', dikshaRoutes);
 app.use('/api/policies', policyRoutes);
 app.use('/api/ai', aiTutorRoutes);
@@ -122,6 +124,11 @@ const reportIntegrations = () => {
   }
   if (!(process.env.GEMINI_API_KEY || '').trim()) {
     off.push('AI tutor OFF: GEMINI_API_KEY is not set');
+  }
+  const rzpKey = (process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_TEST_KEY_ID || '').trim();
+  const rzpSecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_TEST_KEY_SECRET || '').trim();
+  if (!rzpKey || !rzpSecret) {
+    off.push('Razorpay payments OFF: RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET (or RAZORPAY_TEST_*) not set');
   }
 
   if (off.length) {

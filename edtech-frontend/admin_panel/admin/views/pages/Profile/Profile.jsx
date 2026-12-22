@@ -186,21 +186,6 @@ const Profile = () => {
             </div>
 
             <div className={styles.formGroup}>
-              <label className={styles.formLabel}>Admin Privilege Role</label>
-              <select 
-                name="role"
-                className={styles.formSelect}
-                value={profile.role || ''}
-                onChange={handleInputChange}
-              >
-                <option value="">Select role</option>
-                <option value="Super Admin">Super Admin</option>
-                <option value="Moderator">Moderator</option>
-                <option value="Content Creator">Content Creator</option>
-              </select>
-            </div>
-
-            <div className={styles.formGroup}>
               <label className={styles.formLabel}>Email Address *</label>
               <input 
                 type="email" 
@@ -235,17 +220,6 @@ const Profile = () => {
               />
             </div>
 
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel}>Joined Date</label>
-              <input 
-                type="date" 
-                name="joined" 
-                className={styles.formInput}
-                value={profile.joined}
-                onChange={handleInputChange}
-              />
-            </div>
-
             <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
               <label className={styles.formLabel}>Administrator Bio / Notes</label>
               <textarea 
@@ -255,22 +229,6 @@ const Profile = () => {
                 onChange={handleInputChange}
               />
             </div>
-          </div>
-
-          <div className={styles.switchGroup}>
-            <div className={styles.switchText}>
-              <span className={styles.switchLabel}>Email Broadcast Updates</span>
-              <span className={styles.switchDesc}>Receive confirmation copies whenever announcements go live.</span>
-            </div>
-            <label className={styles.switch}>
-              <input 
-                type="checkbox" 
-                name="emailAlerts"
-                checked={profile.emailAlerts}
-                onChange={handleInputChange}
-              />
-              <span className={styles.slider}></span>
-            </label>
           </div>
 
           <button type="submit" className={styles.primaryButton}>

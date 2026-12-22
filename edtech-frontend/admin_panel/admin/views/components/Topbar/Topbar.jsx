@@ -206,20 +206,6 @@ const Topbar = () => {
                   />
                 </div>
 
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Admin Privilege Role</label>
-                  <select 
-                    name="role"
-                    className={styles.formSelect}
-                    value={tempProfile.role || ''}
-                    onChange={handleInputChange}
-                  >
-                    <option value="">Select role</option>
-                    <option value="Super Admin">Super Admin</option>
-                    <option value="Moderator">Moderator</option>
-                    <option value="Content Creator">Content Creator</option>
-                  </select>
-                </div>
               </div>
 
               <div className={styles.modalFooter}>

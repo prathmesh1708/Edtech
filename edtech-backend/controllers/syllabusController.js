@@ -19,6 +19,7 @@ import {
   findMaterialsForScope,
   materialToResource,
 } from '../utils/syllabusHelpers.js';
+import { getActiveSubscriptions, subscriptionCoversSubject } from '../utils/entitlements.js';
 
 export {
   normBoard,
@@ -185,7 +186,18 @@ export const getSyllabuses = async (req, res) => {
       }
     });
 
-    const results = Array.from(subjectMap.values());
+    const activeSubs = !isAdmin && req.user?._id ? await getActiveSubscriptions(req.user._id) : [];
+
+    const results = Array.from(subjectMap.values()).map((item) => {
+      const unlocked = isAdmin || activeSubs.some((sub) => subscriptionCoversSubject(sub, {
+        id: item._id,
+        subjectName: item.subjectName,
+        subjectCode: item.subjectCode,
+        board: item.board,
+        classVal: item.class,
+      }));
+      return { ...item, unlocked };
+    });
 
     res.json(results);
   } catch (error) {
@@ -231,11 +243,35 @@ export const getSyllabusById = async (req, res) => {
       if (subjectDoc) {
         const subName = subjectDoc.subjectName || 'Subject';
         const subClass = normClass(subjectDoc.classId) ?? subjectDoc.classId ?? null;
+        const subjectInfo = {
+          id: subjectDoc._id,
+          subjectName: subName,
+          subjectCode: subjectDoc.subjectCode || '',
+          board: subjectDoc.board || 'CBSE',
+          classVal: subClass,
+        };
+        const activeSubs = !isAdmin && req.user?._id ? await getActiveSubscriptions(req.user._id) : [];
+        const unlocked = isAdmin || activeSubs.some((sub) => subscriptionCoversSubject(sub, subjectInfo));
+        const isPreview = req.query.preview === 'true';
+
+        if (!unlocked && !isPreview) {
+          return res.status(403).json({
+            message: 'An active subscription covering this subject is required to access its content.',
+            code: 'SUBSCRIPTION_REQUIRED',
+            subjectId: String(subjectDoc._id),
+            subjectName: subName,
+          });
+        }
+
         const [extChapters, mats] = await Promise.all([
           findChaptersForSubject({ board: subjectDoc.board, classVal: subClass, subjectName: subName, includeInactive: isAdmin }),
-          findMaterialsForScope({ board: subjectDoc.board, classVal: subClass, subjectName: subName, user: req.user }),
+          unlocked
+            ? findMaterialsForScope({ board: subjectDoc.board, classVal: subClass, subjectName: subName, user: req.user })
+            : Promise.resolve([]),
         ]);
-        const chaptersList = extChapters.map(formatExternalChapter);
+        const chaptersList = extChapters.map(formatExternalChapter).map((ch) =>
+          unlocked ? ch : { ...ch, resources: [], topics: (ch.topics || []).map((t) => ({ ...t, resources: [] })) }
+        );
         syllabus = {
           _id: subjectDoc._id,
           board: subjectDoc.board || 'CBSE',
@@ -249,8 +285,9 @@ export const getSyllabusById = async (req, res) => {
           price: subjectDoc.price ?? 0,
           quarterlyDiscount: subjectDoc.quarterlyDiscount ?? 10,
           yearlyDiscount: subjectDoc.yearlyDiscount ?? 20,
+          unlocked,
           chapters: chaptersList,
-          materials: mats.map(materialToResource),
+          materials: unlocked ? mats.map(materialToResource) : [],
         };
         return res.json(syllabus);
       }
@@ -262,18 +299,43 @@ export const getSyllabusById = async (req, res) => {
     }
 
     const sObj = syllabus.toObject ? syllabus.toObject() : syllabus;
+    const activeSubs = !isAdmin && req.user?._id ? await getActiveSubscriptions(req.user._id) : [];
+    const unlocked = isAdmin || activeSubs.some((sub) => subscriptionCoversSubject(sub, {
+      id: sObj._id,
+      subjectName: sObj.subjectName,
+      subjectCode: sObj.subjectCode,
+      board: sObj.board,
+      classVal: sObj.class,
+    }));
+    const isPreview = req.query.preview === 'true';
+
+    if (!unlocked && !isPreview) {
+      return res.status(403).json({
+        message: 'An active subscription covering this subject is required to access its content.',
+        code: 'SUBSCRIPTION_REQUIRED',
+        subjectId: String(sObj._id),
+        subjectName: sObj.subjectName,
+      });
+    }
+
     const [twins, extChapters, mats] = await Promise.all([
       subjectRowsFor(sObj),
       findChaptersForSubject({ board: sObj.board, classVal: sObj.class, subjectName: sObj.subjectName, includeInactive: isAdmin }),
-      findMaterialsForScope({ board: sObj.board, classVal: sObj.class, subjectName: sObj.subjectName, user: req.user }),
+      unlocked
+        ? findMaterialsForScope({ board: sObj.board, classVal: sObj.class, subjectName: sObj.subjectName, user: req.user })
+        : Promise.resolve([]),
     ]);
     if (twins[0]) {
       sObj.price = twins[0].price ?? 0;
       sObj.quarterlyDiscount = twins[0].quarterlyDiscount ?? 10;
       sObj.yearlyDiscount = twins[0].yearlyDiscount ?? 20;
     }
-    sObj.chapters = mergeSyllabusAndExternalChapters(sObj.chapters || [], extChapters);
-    sObj.materials = mats.map(materialToResource);
+    const mergedChapters = mergeSyllabusAndExternalChapters(sObj.chapters || [], extChapters);
+    sObj.unlocked = unlocked;
+    sObj.chapters = unlocked
+      ? mergedChapters
+      : mergedChapters.map((ch) => ({ ...ch, resources: [], topics: (ch.topics || []).map((t) => ({ ...t, resources: [] })) }));
+    sObj.materials = unlocked ? mats.map(materialToResource) : [];
 
     res.json(sObj);
   } catch (error) {

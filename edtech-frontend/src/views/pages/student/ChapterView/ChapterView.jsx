@@ -164,7 +164,7 @@ const ChapterView = () => {
   const { chapterId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { userSubscriptionStatus } = useSyllabusState();
+  const { subscriptionLoading } = useSyllabusState();
   const [chapter, setChapter] = useState(null);
   const [loading, setLoading] = useState(true);
   const [topics, setTopics] = useState([]);
@@ -174,11 +174,7 @@ const ChapterView = () => {
   const [activeVideo, setActiveVideo] = useState(null);
 
   useEffect(() => {
-    if (userSubscriptionStatus !== 'ACTIVE') {
-      alert('Subscription plan required to access course content! Redirecting to Subscription Plans...');
-      navigate(ROUTES.MY_SYLLABUS);
-      return;
-    }
+    if (subscriptionLoading) return;
 
     const fetchChapterData = async () => {
       setLoading(true);
@@ -203,6 +199,10 @@ const ChapterView = () => {
           }
         }
       } catch (err) {
+        if (err?.response?.status === 403 && err?.response?.data?.code === 'SUBSCRIPTION_REQUIRED') {
+          navigate(ROUTES.MY_SYLLABUS, { replace: true });
+          return;
+        }
         setLoadFailed(true);
         console.warn('Could not fetch chapter by ID, using default chapter view:', err.message);
       } finally {
@@ -211,7 +211,7 @@ const ChapterView = () => {
     };
 
     fetchChapterData();
-  }, [chapterId]);
+  }, [chapterId, subscriptionLoading, navigate]);
 
   const toggleTopic = (id) => {
     setTopics(prev => prev.map(t => t.id === id ? { ...t, completed: !t.completed } : t));

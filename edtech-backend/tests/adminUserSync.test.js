@@ -17,6 +17,7 @@ import Subject from '../models/Subject.js';
 import Chapter from '../models/Chapter.js';
 import EducationalMaterial from '../models/EducationalMaterial.js';
 import SubscriptionPlan from '../models/SubscriptionPlan.js';
+import Subscription from '../models/Subscription.js';
 
 process.env.JWT_SECRET = 'test-jwt-secret';
 process.env.NODE_ENV = 'test';
@@ -48,6 +49,17 @@ before(async () => {
   const admin = await Admin.create({ name: 'Admin', email: 'syncadmin@example.com', password: 'secret123' });
   studentToken = sign(student._id);
   adminToken = sign(admin._id);
+  await Subscription.create({
+    user: student._id,
+    planName: 'Test All-Access',
+    targetClass: 'All Classes',
+    targetSubject: 'All Subjects',
+    status: 'active',
+    price: 0,
+    startsAt: new Date(),
+    expiresAt: new Date(Date.now() + 30 * 86400_000),
+    paymentProvider: 'admin',
+  });
 
   const app = express();
   app.use(express.json());
@@ -99,7 +111,7 @@ describe('admin -> user course & content synchronization', () => {
     }, adminToken);
     assert.equal(createdCh.status, 201);
 
-    const detail = await send('GET', `/api/syllabus/${syl.json._id}`);
+    const detail = await send('GET', `/api/syllabus/${syl.json._id}`, null, studentToken);
     assert.equal(detail.status, 200);
     assert.ok(detail.json.chapters.some((c) => /From Trade to Territory/i.test(c.title)));
 
@@ -109,20 +121,20 @@ describe('admin -> user course & content synchronization', () => {
     }, adminToken);
     assert.equal(updCh.status, 200);
 
-    const detailAfter = await send('GET', `/api/syllabus/${syl.json._id}`);
+    const detailAfter = await send('GET', `/api/syllabus/${syl.json._id}`, null, studentToken);
     assert.ok(detailAfter.json.chapters.some((c) => /From Trade to Empire/i.test(c.title)));
     assert.ok(!detailAfter.json.chapters.some((c) => /From Trade to Territory/i.test(c.title)));
 
     // Deactivating hides it from students
     await send('PUT', `/api/syllabus-management/chapters/${createdCh.json._id}`, { status: 'Inactive' }, adminToken);
-    const detailInactive = await send('GET', `/api/syllabus/${syl.json._id}`);
+    const detailInactive = await send('GET', `/api/syllabus/${syl.json._id}`, null, studentToken);
     assert.ok(!detailInactive.json.chapters.some((c) => /From Trade to Empire/i.test(c.title)));
     assert.equal((await send('GET', `/api/syllabus-management/chapters/${createdCh.json._id}`, null, studentToken)).status, 404);
 
     // Deleting removes it cleanly
     await send('PUT', `/api/syllabus-management/chapters/${createdCh.json._id}`, { status: 'Active' }, adminToken);
     await send('DELETE', `/api/syllabus-management/chapters/${createdCh.json._id}`, null, adminToken);
-    const detailDeleted = await send('GET', `/api/syllabus/${syl.json._id}`);
+    const detailDeleted = await send('GET', `/api/syllabus/${syl.json._id}`, null, studentToken);
     assert.ok(!detailDeleted.json.chapters.some((c) => /From Trade to Empire/i.test(c.title)));
   });
 
@@ -173,7 +185,7 @@ describe('admin -> user course & content synchronization', () => {
       visibility: 'Public',
     }, adminToken);
 
-    const course = await send('GET', `/api/syllabus/${syl.json._id}`);
+    const course = await send('GET', `/api/syllabus/${syl.json._id}`, null, studentToken);
     assert.equal(course.status, 200);
     assert.ok(course.json.materials.some((m) => m.title === 'Optics Formula Sheet'));
 

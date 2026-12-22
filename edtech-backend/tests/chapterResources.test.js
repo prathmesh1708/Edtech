@@ -160,7 +160,7 @@ describe('GET /api/syllabus-management/chapters/:id', () => {
     const created = await send('POST', '/api/syllabus', body, adminToken);
     const stored = await Syllabus.findById(created.body._id);
     const chapterId = String(stored.chapters[0]._id);
-    return send('GET', `/api/syllabus-management/chapters/${chapterId}`);
+    return send('GET', `/api/syllabus-management/chapters/${chapterId}`, undefined, adminToken);
   };
 
   it('returns the chapter resources the student sidebar renders', async () => {
@@ -213,7 +213,7 @@ describe('GET /api/syllabus-management/chapters/:id', () => {
       (await Syllabus.findById(legacy.insertedId)).chapters[0]._id
     );
 
-    const res = await send('GET', `/api/syllabus-management/chapters/${chapterId}`);
+    const res = await send('GET', `/api/syllabus-management/chapters/${chapterId}`, undefined, adminToken);
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.resources, []);
     assert.deepEqual(res.body.topics[0].resources, []);
