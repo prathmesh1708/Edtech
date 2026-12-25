@@ -16,14 +16,7 @@ const EducationalInsights = () => {
   const [classFilter, setClassFilter] = useState('all');
   const [loading, setLoading] = useState(true);
 
-  const [insightsData, setInsightsData] = useState({
-    kpis: {
-      avgTestScore: '84.2%',
-      syllabusMastery: '91.5%',
-      assignmentPassRate: '89.8%',
-      atRiskStudentsCount: 12,
-    },
-  });
+  const [insightsData, setInsightsData] = useState({ kpis: null });
 
   useEffect(() => {
     fetchEducationalInsights();
@@ -34,10 +27,10 @@ const EducationalInsights = () => {
       setLoading(true);
       const res = await analyticsService.getEducationalInsights({ board: boardFilter, classId: classFilter });
       if (res.data && res.data.success) {
-        setInsightsData(res.data);
+        setInsightsData({ kpis: res.data.kpis || null });
       }
     } catch (error) {
-      console.warn('Could not fetch educational insights, using default baseline:', error.message);
+      console.error('Could not fetch educational insights:', error.message);
     } finally {
       setLoading(false);
     }
@@ -105,7 +98,7 @@ const EducationalInsights = () => {
               <Award size={20} className={styles.blueIcon} />
             </div>
           </div>
-          <div className={styles.kpiValue}>{kpis?.avgTestScore || '84.2%'}</div>
+          {loading ? <div className={styles.skeletonValue} /> : <div className={styles.kpiValue}>{kpis?.avgTestScore ?? '—'}</div>}
           <div className={styles.kpiSub}>Target threshold: 75.0%</div>
         </div>
 
@@ -116,7 +109,7 @@ const EducationalInsights = () => {
               <BookOpen size={20} className={styles.greenIcon} />
             </div>
           </div>
-          <div className={styles.kpiValue}>{kpis?.syllabusMastery || '91.5%'}</div>
+          {loading ? <div className={styles.skeletonValue} /> : <div className={styles.kpiValue}>{kpis?.syllabusMastery ?? '—'}</div>}
           <div className={styles.kpiSub}>Chapter completion accuracy</div>
         </div>
 
@@ -127,7 +120,7 @@ const EducationalInsights = () => {
               <CheckCircle size={20} className={styles.purpleIcon} />
             </div>
           </div>
-          <div className={styles.kpiValue}>{kpis?.assignmentPassRate || '89.8%'}</div>
+          {loading ? <div className={styles.skeletonValue} /> : <div className={styles.kpiValue}>{kpis?.assignmentPassRate ?? '—'}</div>}
           <div className={styles.kpiSub}>Passed exams on 1st attempt</div>
         </div>
 
@@ -138,7 +131,7 @@ const EducationalInsights = () => {
               <AlertTriangle size={20} className={styles.amberIcon} />
             </div>
           </div>
-          <div className={styles.kpiValue}>{kpis?.atRiskStudentsCount || 0} Students</div>
+          {loading ? <div className={styles.skeletonValue} /> : <div className={styles.kpiValue}>{kpis?.atRiskStudentsCount ?? '—'} Students</div>}
           <div className={styles.kpiSub}>Average score below 72%</div>
         </div>
       </div>

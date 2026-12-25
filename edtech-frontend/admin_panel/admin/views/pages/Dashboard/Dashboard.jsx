@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, BookOpen, Clock, Activity, Loader2 } from 'lucide-react';
+import { Users, BookOpen, Activity, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
@@ -8,11 +8,11 @@ import {
 import analyticsService from '../../../../../src/models/services/analyticsService';
 import styles from './Dashboard.module.css';
 
-const StatCard = ({ title, value, icon: Icon, trend, onClick }) => (
-  <div 
-    className={styles.statCard} 
-    onClick={onClick}
-    style={{ cursor: onClick ? 'pointer' : 'default' }}
+const StatCard = ({ title, value, icon: Icon, trend, loading, onClick }) => (
+  <div
+    className={styles.statCard}
+    onClick={loading ? undefined : onClick}
+    style={{ cursor: onClick && !loading ? 'pointer' : 'default' }}
     role="button"
     tabIndex={0}
   >
@@ -22,43 +22,30 @@ const StatCard = ({ title, value, icon: Icon, trend, onClick }) => (
         <Icon size={20} className={styles.statIcon} />
       </div>
     </div>
-    <div className={styles.statValue}>{value}</div>
-    <div className={styles.statTrend}>
-      <span className={trend >= 0 ? styles.positive : styles.negative}>
-        {trend >= 0 ? '+' : ''}{trend}%
-      </span>
-      <span className={styles.trendLabel}> from last month</span>
-    </div>
+    {loading ? (
+      <div className={styles.skeletonValue} />
+    ) : (
+      <div className={styles.statValue}>{value}</div>
+    )}
+    {!loading && typeof trend === 'number' && (
+      <div className={styles.statTrend}>
+        <span className={trend >= 0 ? styles.positive : styles.negative}>
+          {trend >= 0 ? '+' : ''}{trend}%
+        </span>
+        <span className={styles.trendLabel}> from last month</span>
+      </div>
+    )}
   </div>
 );
 
 const Dashboard = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [dashboardData, setDashboardData] = useState({
-    kpis: {
-      totalActiveLearners: '12,450',
-      totalSyllabuses: 142,
-      avgStudyTime: '4h 20m',
-      quizCompletionRate: '84%',
-    },
-    userGrowthData: [
-      { date: 'Jun 11', activeUsers: 4000 },
-      { date: 'Jun 15', activeUsers: 3000 },
-      { date: 'Jun 19', activeUsers: 2000 },
-      { date: 'Jun 23', activeUsers: 2780 },
-      { date: 'Jun 27', activeUsers: 1890 },
-      { date: 'Jul 1',  activeUsers: 2390 },
-      { date: 'Jul 5',  activeUsers: 3490 },
-      { date: 'Jul 7',  activeUsers: 12000 },
-      { date: 'Jul 10', activeUsers: 18540 },
-    ],
-    subjectData: [
-      { name: 'Mathematics', value: 38, color: '#1A73E8' },
-      { name: 'Science', value: 28, color: '#22C55E' },
-      { name: 'English', value: 18, color: '#F59E0B' },
-      { name: 'Social Studies', value: 10, color: '#8B5CF6' },
-    ]
+    kpis: null,
+    userGrowthData: [],
+    subjectData: []
   });
 
   useEffect(() => {
@@ -68,12 +55,29 @@ const Dashboard = () => {
   const fetchDashboardOverview = async () => {
     try {
       setLoading(true);
+      setError(null);
       const res = await analyticsService.getAnalyticsData({ timeRange: '30d' });
       if (res.data && res.data.success) {
-        setDashboardData(res.data);
+        setDashboardData({
+          kpis: res.data.kpis || null,
+          userGrowthData: res.data.userGrowthData || [],
+          subjectData: res.data.subjectData || []
+        });
+      } else {
+        // A 200 that isn't success leaves every card on '—' with nothing to explain it.
+        setError('The analytics service returned no data for this period.');
       }
-    } catch (error) {
-      console.warn('Could not fetch live dashboard overview stats, using baseline trends:', error.message);
+    } catch (err) {
+      // An aborted request has no response, so error.response is undefined and only
+      // err.message ('timeout of Nms exceeded') says what happened. Report it either way.
+      const status = err.response?.status;
+      const detail = err.response?.data?.message || err.message;
+      console.error('Could not fetch dashboard overview stats:', status ?? '(no response)', detail);
+      setError(
+        err.code === 'ECONNABORTED'
+          ? 'Timed out loading dashboard stats. The analytics service is taking longer than usual.'
+          : `Could not load dashboard stats${status ? ` (${status})` : ''}. ${detail}`
+      );
     } finally {
       setLoading(false);
     }
@@ -83,7 +87,7 @@ const Dashboard = () => {
 
   const formattedCategoryData = (subjectData || []).map((item, idx) => ({
     name: item.name,
-    value: item.value || 10,
+    value: item.value,
     color: item.color || ['#1A73E8', '#22C55E', '#F59E0B', '#8B5CF6', '#EC4899'][idx % 5]
   }));
 
@@ -103,33 +107,44 @@ const Dashboard = () => {
         )}
       </header>
 
+      {!loading && error && (
+        <div className={styles.errorBanner} role="alert">
+          <AlertCircle size={18} className={styles.errorIcon} />
+          <span className={styles.errorText}>{error}</span>
+          <button
+            type="button"
+            className={styles.retryButton}
+            onClick={fetchDashboardOverview}
+          >
+            <RefreshCw size={14} />
+            Retry
+          </button>
+        </div>
+      )}
+
       <div className={styles.statsGrid}>
         <StatCard 
           title="Total Students" 
-          value={kpis?.totalActiveLearners || '0'} 
-          icon={Users} 
-          trend={12.5} 
+          value={kpis?.totalActiveLearners ?? '—'}
+          icon={Users}
+          trend={kpis?.totalActiveLearnersTrend}
+          loading={loading}
           onClick={() => navigate('/admin/students')}
         />
         <StatCard 
           title="Active Courses" 
-          value={kpis?.totalSyllabuses || '0'} 
-          icon={BookOpen} 
-          trend={5.2} 
+          value={kpis?.totalSyllabuses ?? '—'}
+          icon={BookOpen}
+          trend={kpis?.totalSyllabusesTrend}
+          loading={loading}
           onClick={() => navigate('/admin/syllabus/subjects')}
         />
         <StatCard 
-          title="Avg. Study Time" 
-          value={kpis?.avgStudyTime || '2h 45m'} 
-          icon={Clock} 
-          trend={8.6} 
-          onClick={() => navigate('/admin/educational-insights')}
-        />
-        <StatCard 
           title="Platform Engagement" 
-          value={kpis?.quizCompletionRate || '88.4%'} 
-          icon={Activity} 
-          trend={8.1} 
+          value={kpis?.quizCompletionRate ?? '—'}
+          icon={Activity}
+          trend={kpis?.quizCompletionRateTrend}
+          loading={loading}
           onClick={() => navigate('/admin/analytics')}
         />
       </div>
@@ -141,6 +156,11 @@ const Dashboard = () => {
             <p className={styles.sectionSubtitle}>Monthly active users trends</p>
           </div>
           <div className={styles.chartContainer}>
+            {loading ? (
+              <div className={styles.skeletonBlock} />
+            ) : userGrowthData.length === 0 ? (
+              <div className={styles.emptyState}>No engagement data available yet.</div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={userGrowthData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
@@ -159,6 +179,7 @@ const Dashboard = () => {
                 <Area type="monotone" dataKey="activeUsers" stroke="#38BDF8" strokeWidth={3} fillOpacity={1} fill="url(#colorValue)" name="Active Learners" />
               </AreaChart>
             </ResponsiveContainer>
+            )}
           </div>
         </div>
         
@@ -168,6 +189,12 @@ const Dashboard = () => {
             <p className={styles.sectionSubtitle}>Course breakdown by subject</p>
           </div>
           <div className={styles.pieContainer}>
+            {loading ? (
+              <div className={styles.skeletonBlock} />
+            ) : formattedCategoryData.length === 0 ? (
+              <div className={styles.emptyState}>No course category data available yet.</div>
+            ) : (
+            <>
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -200,6 +227,8 @@ const Dashboard = () => {
                 </div>
               ))}
             </div>
+            </>
+            )}
           </div>
         </div>
       </div>

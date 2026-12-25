@@ -1,10 +1,13 @@
 import React, { useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, BookOpen, ChevronRight, AlertCircle } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronRight, AlertCircle, FileText, Video, ExternalLink } from 'lucide-react';
 import { BOARDS, CLASSES, resolveBoardInfo } from '../../../../config/constants';
 import { ROUTES, generateRoute } from '../../../../config/routes';
 import useSyllabusController from '../../../../controllers/useSyllabusController';
+import { isSafeUrl } from '../../../../utils/resourceUtils';
+import { resourceOpenUrl } from '../../../../utils/resourceLinks';
 import Badge from '../../../components/common/Badge/Badge';
+import AskAIButton from '../../../components/common/AskAIButton/AskAIButton';
 
 const s = {
   header: {
@@ -47,24 +50,29 @@ const SubjectDetail = () => {
     subjects = [],
     currentSubject,
     chapters = [],
+    materials = [],
     fetchChapters,
+    chapterError,
+    subscriptionRequired,
+    subscriptionLoading,
     loading,
     selectedBoard,
     selectedStateBoard,
     selectedClass,
-    userSubscriptionStatus
   } = useSyllabusController();
 
   useEffect(() => {
-    if (userSubscriptionStatus !== 'ACTIVE') {
-      alert('Subscription plan required to access course content! Redirecting to Subscription Plans...');
-      navigate(ROUTES.MY_SYLLABUS);
-      return;
-    }
+    if (subscriptionLoading) return;
     if (subjectId) {
       fetchChapters(subjectId);
     }
-  }, [subjectId, fetchChapters, userSubscriptionStatus, navigate]);
+  }, [subjectId, fetchChapters, subscriptionLoading]);
+
+  useEffect(() => {
+    if (subscriptionRequired) {
+      navigate(ROUTES.MY_SYLLABUS, { replace: true });
+    }
+  }, [subscriptionRequired, navigate]);
 
   const safeSubjects = Array.isArray(subjects) ? subjects : [];
   const safeChapters = Array.isArray(chapters) ? chapters : [];
@@ -76,7 +84,11 @@ const SubjectDetail = () => {
   };
 
   const selectedBoardObj = resolveBoardInfo(activeSubject.board || (selectedBoard === 'state' ? selectedStateBoard : selectedBoard));
-  const selectedClassObj = CLASSES.find(c => String(c.id) === (activeSubject.classLevel || activeSubject.class || selectedClass)) || { name: `Class ${selectedClass}` };
+  // Prefer the class the subject itself reports, so a scope mismatch shows up here
+  // rather than being masked by the currently selected class.
+  const subjectClass = String(activeSubject.classLevel ?? activeSubject.class ?? selectedClass ?? '');
+  const selectedClassObj = CLASSES.find(c => String(c.id) === subjectClass)
+    || { name: subjectClass ? `Class ${subjectClass}` : 'Class not set' };
 
   const handleChapterClick = (chapterId) => {
     navigate(generateRoute(ROUTES.CHAPTER_VIEW, { chapterId }), {
@@ -108,6 +120,14 @@ const SubjectDetail = () => {
                 {activeSubject.description}
               </p>
             )}
+            <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', marginTop: 'var(--space-3)' }}>
+              <AskAIButton subject={activeSubject.name}>
+                Ask AI a {activeSubject.name} doubt
+              </AskAIButton>
+              <AskAIButton practice subject={activeSubject.name}>
+                {activeSubject.name} practice quiz
+              </AskAIButton>
+            </div>
           </div>
         </div>
       </div>
@@ -157,8 +177,50 @@ const SubjectDetail = () => {
       ) : (
         <div style={{ textAlign: 'center', padding: '40px', background: 'var(--color-surface)', borderRadius: 'var(--radius-xl)', border: '1px dashed var(--color-border)' }}>
           <AlertCircle size={32} color="var(--color-text-tertiary)" style={{ marginBottom: '8px' }} />
-          <h4 style={{ fontWeight: '600' }}>No Chapters Available Yet</h4>
-          <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>Chapters can be added dynamically by an Admin in the Admin Panel.</p>
+          <h4 style={{ fontWeight: '600' }}>
+            {chapterError ? 'Chapters Unavailable' : 'No Chapters Available Yet'}
+          </h4>
+          <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>
+            {chapterError || 'Chapters can be added dynamically by an Admin in the Admin Panel.'}
+          </p>
+        </div>
+      )}
+
+      {Array.isArray(materials) && materials.length > 0 && (
+        <div style={{ marginTop: 'var(--space-8)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
+            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: '700', fontFamily: 'var(--font-heading)' }}>
+              Subject Study Materials
+            </h3>
+            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>
+              {materials.length} {materials.length === 1 ? 'Resource' : 'Resources'}
+            </span>
+          </div>
+          <div style={s.chapterList}>
+            {materials.map((mat) => (
+              <div
+                key={mat._id}
+                style={{ ...s.chapterCard, cursor: isSafeUrl(mat.url) ? 'pointer' : 'default' }}
+                className="subject-card-hover"
+                onClick={() => {
+                  if (isSafeUrl(mat.url)) window.open(resourceOpenUrl(mat), '_blank', 'noopener,noreferrer');
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                  <div style={{ width: '36px', height: '36px', borderRadius: 'var(--radius-lg)', background: 'var(--color-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: mat.type === 'video' ? '#7C5CFC' : 'var(--color-primary)' }}>
+                    {mat.type === 'video' ? <Video size={18} /> : <FileText size={18} />}
+                  </div>
+                  <div>
+                    <h4 style={{ fontWeight: '600', fontSize: 'var(--text-base)', color: 'var(--color-text-primary)', marginBottom: '2px' }}>{mat.title}</h4>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>
+                      {mat.materialType || 'Study Material'} {mat.duration ? `• ${mat.duration}` : ''} {mat.version ? `• ${mat.version}` : ''}
+                    </p>
+                  </div>
+                </div>
+                {isSafeUrl(mat.url) && <ExternalLink size={16} color="var(--color-text-tertiary)" />}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

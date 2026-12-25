@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, BookOpen, ChevronRight, Layers, Sparkles } from 'lucide-react';
 import * as Icons from 'lucide-react';
-import { resolveBoardInfo, CLASSES, SUBJECTS } from '../../../../config/constants';
-import { ROUTES } from '../../../../config/routes';
+import { resolveBoardInfo, CLASSES } from '../../../../config/constants';
+import { ROUTES, generateRoute } from '../../../../config/routes';
+import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 import syllabusService from '../../../../models/services/syllabusService';
 import Badge from '../../../components/common/Badge/Badge';
 import useScrollAnimation from '../../../../hooks/useScrollAnimation';
@@ -11,6 +12,7 @@ import useScrollAnimation from '../../../../hooks/useScrollAnimation';
 const SyllabusDetail = () => {
   const { boardId, classId } = useParams();
   const navigate = useNavigate();
+  const { setSelectedBoard, setSelectedStateBoard, setSelectedClass } = useSyllabusState();
   const board = resolveBoardInfo(boardId);
   const cls = CLASSES.find((c) => c.id === parseInt(classId)) || { name: `Class ${classId}`, label: `${classId}th` };
   const gridRef = useScrollAnimation('stagger');
@@ -30,39 +32,18 @@ const SyllabusDetail = () => {
           items = res.data.data;
         }
 
-        if (items.length > 0) {
-          setSubjectsList(items.map((it) => ({
-            id: it._id || it.id,
-            name: it.subjectName || it.name,
-            code: it.subjectCode || it.code,
-            description: it.description || '',
-            color: it.color || '#4F6EF7',
-            icon: it.icon || 'BookOpen',
-            chaptersCount: it.chapters ? it.chapters.length : 10
-          })));
-        } else {
-          // Fallback to constants
-          setSubjectsList(SUBJECTS.slice(0, parseInt(classId) > 10 ? 10 : 6).map(s => ({
-            id: s.id,
-            name: s.name,
-            code: `${s.name.substring(0, 3).toUpperCase()}-${classId}`,
-            description: `Core ${board.name} syllabus for ${s.name}`,
-            color: s.color,
-            icon: s.icon,
-            chaptersCount: 12
-          })));
-        }
-      } catch (err) {
-        console.warn('Could not fetch backend syllabus subjects, using fallback:', err);
-        setSubjectsList(SUBJECTS.slice(0, parseInt(classId) > 10 ? 10 : 6).map(s => ({
-          id: s.id,
-          name: s.name,
-          code: `${s.name.substring(0, 3).toUpperCase()}-${classId}`,
-          description: `Core ${board.name} syllabus for ${s.name}`,
-          color: s.color,
-          icon: s.icon,
-          chaptersCount: 12
+        setSubjectsList(items.map((it) => ({
+          id: it._id || it.id,
+          name: it.subjectName || it.name,
+          code: it.subjectCode || it.code,
+          description: it.description || '',
+          color: it.color || '#4F6EF7',
+          icon: it.icon || 'BookOpen',
+          chaptersCount: Array.isArray(it.chapters) ? it.chapters.length : 0
         })));
+      } catch (err) {
+        console.warn('Could not fetch backend syllabus subjects:', err);
+        setSubjectsList([]);
       } finally {
         setLoading(false);
       }
@@ -70,6 +51,25 @@ const SyllabusDetail = () => {
 
     fetchBoardSubjects();
   }, [boardId, classId]);
+
+  // The board + class being viewed becomes the active scope. Without this the student
+  // pages fell back to the context default (Class 10) after navigation.
+  useEffect(() => {
+    const n = String(classId || '').match(/\d+/)?.[0];
+    if (n && Number(n) >= 1 && Number(n) <= 12) setSelectedClass(String(Number(n)));
+    if (boardId) {
+      if (String(boardId).startsWith('state-')) {
+        setSelectedBoard('state');
+        setSelectedStateBoard(boardId);
+      } else {
+        setSelectedBoard(String(boardId).toLowerCase());
+      }
+    }
+  }, [boardId, classId, setSelectedBoard, setSelectedStateBoard, setSelectedClass]);
+
+  const openSubject = (subj) => {
+    navigate(generateRoute(ROUTES.SUBJECT_DETAIL, { subjectId: subj.id }));
+  };
 
   return (
     <div style={{ paddingTop: 'var(--space-12)' }}>
@@ -121,6 +121,10 @@ const SyllabusDetail = () => {
             <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--color-text-secondary)' }}>
               Loading {board.name} curriculum...
             </div>
+          ) : subjectsList.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '48px 24px', background: 'var(--color-surface)', borderRadius: 'var(--radius-xl)', border: '1px solid var(--color-border-light)', color: 'var(--color-text-secondary)' }}>
+              No subjects configured for {board.name} {cls.name} yet.
+            </div>
           ) : (
             <div className="responsive-grid-3" style={{ gap: 'var(--space-4)' }} ref={gridRef}>
               {subjectsList.map((subj) => {
@@ -128,7 +132,7 @@ const SyllabusDetail = () => {
                 return (
                   <div 
                     key={subj.id} 
-                    onClick={() => navigate(ROUTES.MY_SYLLABUS)}
+                    onClick={() => openSubject(subj)}
                     style={{ 
                       background: 'var(--color-surface)', 
                       borderRadius: 'var(--radius-xl)', 
@@ -149,7 +153,7 @@ const SyllabusDetail = () => {
                       <div>
                         <h3 style={{ fontWeight: '600', marginBottom: '2px', fontSize: '15px' }}>{subj.name}</h3>
                         <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>
-                          {subj.code} • {subj.chaptersCount || 8} Chapters
+                          {subj.code ? `${subj.code} • ` : ''}{subj.chaptersCount} {subj.chaptersCount === 1 ? 'Chapter' : 'Chapters'}
                         </span>
                       </div>
                     </div>

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Search, Plus, Edit2, Trash2, X, Award, CheckCircle, Image, Globe } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import syllabusManagementService from '../../../../../src/models/services/syllabusManagementService';
+import { notifyBoardsUpdated } from '../../../../../src/views/components/common/BoardManagerBar';
 import styles from './SyllabusContentManagement.module.css';
 
 const BoardSyllabusManagement = () => {
@@ -100,6 +101,7 @@ const BoardSyllabusManagement = () => {
         toast.success(`Education Board "${formData.boardName}" registered.`, 'Board Registered');
       }
       setIsModalOpen(false);
+      notifyBoardsUpdated();
       fetchData();
     } catch (err) {
       toast.error('Failed to save education board.', 'Error');
@@ -115,6 +117,7 @@ const BoardSyllabusManagement = () => {
       await syllabusManagementService.deleteBoard(currentItem._id);
       toast.success(`Board "${currentItem.boardName}" deleted.`, 'Deleted');
       setIsDeleteModalOpen(false);
+      notifyBoardsUpdated();
       fetchData();
     } catch (err) {
       toast.error('Failed to delete board.', 'Error');

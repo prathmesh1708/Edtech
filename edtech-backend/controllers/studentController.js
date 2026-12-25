@@ -1,79 +1,90 @@
 import Todo from '../models/Todo.js';
 import Activity from '../models/Activity.js';
 import Syllabus from '../models/Syllabus.js';
+import Subject from '../models/Subject.js';
 import User from '../models/User.js';
+import { countChatQuestions } from '../utils/aiCommon.js';
+import { getActiveSubscriptions, subscriptionCoversSubject } from '../utils/entitlements.js';
+import { emailInUse } from '../utils/accounts.js';
+import { boardClassClauses } from './syllabusController.js';
+import { getBoardRegex, normBoard, normClass, classFilterClause } from '../utils/boardClass.js';
+import { findChaptersMapForScope, mergeSyllabusAndExternalChapters, formatExternalChapter } from '../utils/syllabusHelpers.js';
+import crypto from 'crypto';
 
-const DEFAULT_TODOS = [
-  { id: 'todo-1', text: 'Complete Math Quiz on Real Numbers', completed: true },
-  { id: 'todo-2', text: 'Read Biology Chapter 3 summary notes', completed: false },
-  { id: 'todo-3', text: 'Solve 3 chemistry doubts with AI Tutor', completed: false },
-  { id: 'todo-4', text: 'Revise English grammar notes', completed: false }
-];
-
-const DEFAULT_ACTIVITIES = [
-  { id: 'act-1', text: 'Completed: real numbers test quiz', badge: 'Practice' },
-  { id: 'act-2', text: 'Asked AI Tutor about "osmosis"', badge: 'AI Doubts' },
-  { id: 'act-3', text: 'Created chemistry notes on carbon', badge: 'Notes' },
-  { id: 'act-4', text: 'Completed 12m Mathematics Video lesson', badge: 'Video' }
-];
-
-// Helper to seed initial student todos if collection is empty
-const seedTodosIfEmpty = async (userId) => {
-  try {
-    const filter = userId ? { user: userId } : {};
-    const count = await Todo.countDocuments(filter).maxTimeMS(3000);
-    if (count === 0) {
-      const todosToInsert = DEFAULT_TODOS.map(t => ({ text: t.text, completed: t.completed, user: userId || null }));
-      await Todo.insertMany(todosToInsert);
-    }
-  } catch (err) {
-    console.warn('Skipping todo seed due to DB timeout:', err.message);
-  }
+const PRIVATE_FIELDS = '-password -fcmTokens';
+const toPublicStudent = (doc) => {
+  const { password, fcmTokens, ...rest } = doc.toObject();
+  return rest;
 };
 
-// Helper to seed initial activities if collection is empty
-const seedActivitiesIfEmpty = async (userId) => {
-  try {
-    const filter = userId ? { user: userId } : {};
-    const count = await Activity.countDocuments(filter).maxTimeMS(3000);
-    if (count === 0) {
-      const actsToInsert = DEFAULT_ACTIVITIES.map(a => ({ text: a.text, badge: a.badge, user: userId || null }));
-      await Activity.insertMany(actsToInsert);
-    }
-  } catch (err) {
-    console.warn('Skipping activity seed due to DB timeout:', err.message);
-  }
-};
+const toTodo = (t) => ({ id: t._id, text: t.text, completed: t.completed });
 
 /**
  * @desc    Get student dashboard data (stats, enrolled subjects, todos, activities)
  * @route   GET /api/student/dashboard
- * @access  Public / Student
+ * @access  Private / Student
  */
-export const getDashboardData = async (req, res) => {
-  const userId = req.user ? req.user._id : null;
-  const board = (req.query.board || req.user?.board || 'cbse').toLowerCase();
-  const classVal = String(req.query.class || req.user?.classId || '10');
+export const getDashboardData = async (req, res, next) => {
+  const userId = req.user._id;
+  const board = req.query.board || req.user.board || 'cbse';
+  const classVal = String(req.query.class || req.user.classId || '10');
 
   try {
-    await seedTodosIfEmpty(userId);
-    await seedActivitiesIfEmpty(userId);
+    // Same board/class matching as the syllabus page, so 'Class 9' and 'State Board'
+    // accounts see their subjects. Drafts are hidden; rows saved before `status` existed
+    // have no such field and count as published. Newest first; one card per subject name.
+    const nc = normClass(classVal);
+    const subjectFilter = {
+      isDeleted: false,
+      status: { $ne: 'Inactive' },
+      ...(board && { board: { $regex: getBoardRegex(board) } }),
+      ...(nc && { $or: classFilterClause(nc) }),
+    };
 
-    // Fetch subjects from Syllabus collection
-    const syllabuses = await Syllabus.find({ board, class: classVal, status: 'Published' }).maxTimeMS(3000);
+    const [allSylRows, adminSubjRows, chaptersMap] = await Promise.all([
+      Syllabus.find({ $and: boardClassClauses(board, classVal) }).sort({ createdAt: -1 }).maxTimeMS(3000),
+      Subject.find(subjectFilter).sort({ createdAt: -1 }).maxTimeMS(3000),
+      findChaptersMapForScope({ board, classVal }),
+    ]);
+
+    const hiddenNames = new Set();
+    const seen = new Set();
+    const syllabuses = allSylRows.filter((row) => {
+      const key = String(row.subjectName).trim().toLowerCase();
+      if (row.status === 'Draft') {
+        hiddenNames.add(key);
+        return false;
+      }
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 
     let totalChapters = 0;
     let totalProgressSum = 0;
 
+    const activeSubs = await getActiveSubscriptions(userId);
+
     const subjects = syllabuses.map(item => {
-      const chapterCount = item.chapters ? item.chapters.length : 0;
+      const key = String(item.subjectName).trim().toLowerCase();
+      const scopeKey = `${normBoard(item.board)}|${normClass(item.class) || ''}|${key}`;
+      const mergedChapters = mergeSyllabusAndExternalChapters(item.chapters || [], chaptersMap.get(scopeKey) || []);
+      const chapterCount = mergedChapters.length;
       let subjectAvgProgress = 0;
       if (chapterCount > 0) {
-        const sumProg = item.chapters.reduce((acc, ch) => acc + (ch.progress || 0), 0);
+        const sumProg = mergedChapters.reduce((acc, ch) => acc + (ch.progress || 0), 0);
         subjectAvgProgress = Math.round(sumProg / chapterCount);
       }
       totalChapters += chapterCount;
       totalProgressSum += subjectAvgProgress;
+
+      const unlocked = req.user?.role === 'admin' || activeSubs.some((sub) => subscriptionCoversSubject(sub, {
+        id: item._id,
+        subjectName: item.subjectName,
+        subjectCode: item.subjectCode,
+        board: item.board,
+        classVal: item.class,
+      }));
 
       return {
         id: item._id,
@@ -82,137 +93,136 @@ export const getDashboardData = async (req, res) => {
         color: item.color || '#4F6EF7',
         chapters: `${chapterCount} ${chapterCount === 1 ? 'Chapter' : 'Chapters'}`,
         chapterCount,
-        progress: subjectAvgProgress
+        progress: subjectAvgProgress,
+        unlocked,
       };
+    });
+
+    adminSubjRows.forEach(sub => {
+      const key = String(sub.subjectName).trim().toLowerCase();
+      if (seen.has(key) || hiddenNames.has(key)) return;
+      seen.add(key);
+      const scopeKey = `${normBoard(sub.board)}|${normClass(sub.classId) || ''}|${key}`;
+      const extChapters = (chaptersMap.get(scopeKey) || []).map(formatExternalChapter);
+      const chapterCount = extChapters.length;
+      totalChapters += chapterCount;
+      const unlocked = req.user?.role === 'admin' || activeSubs.some((s) => subscriptionCoversSubject(s, {
+        id: sub._id,
+        subjectName: sub.subjectName,
+        subjectCode: sub.subjectCode,
+        board: sub.board,
+        classVal: sub.classId,
+      }));
+      subjects.push({
+        id: sub._id,
+        name: sub.subjectName,
+        code: sub.subjectCode,
+        color: sub.color || '#4F6EF7',
+        chapters: `${chapterCount} ${chapterCount === 1 ? 'Chapter' : 'Chapters'}`,
+        chapterCount,
+        progress: 0,
+        unlocked,
+      });
     });
 
     const overallSyllabusProgress = subjects.length > 0 ? Math.round(totalProgressSum / subjects.length) : 0;
 
-    const todoFilter = userId ? { user: userId } : {};
-    const todos = await Todo.find(todoFilter).sort({ createdAt: -1 }).maxTimeMS(3000);
-
-    const activityFilter = userId ? { user: userId } : {};
-    const activities = await Activity.find(activityFilter).sort({ createdAt: -1 }).limit(6).maxTimeMS(3000);
+    const todos = await Todo.find({ user: userId }).sort({ createdAt: -1 }).maxTimeMS(3000);
+    const activities = await Activity.find({ user: userId }).sort({ createdAt: -1 }).limit(6).maxTimeMS(3000);
 
     // Calculate dynamic student metrics
     const userStudyHours = req.user?.studyHours !== undefined ? req.user.studyHours : 0.0;
-    const userStreak = req.user?.streak || 1;
+    const userStreak = req.user?.streak ?? 0;
     
     // Class rank: If user has completed chapters/quizzes show rank, otherwise '#--' (Unranked)
     const userClassRank = (overallSyllabusProgress > 0 || userStudyHours > 0) ? '#1' : '#--';
 
+    // Questions the student has asked the AI tutor (all time).
+    const aiQueriesCount = await countChatQuestions(userId);
+
     res.json({
       stats: {
         overallSyllabusProgress,
-        aiQueriesCount: req.user?.aiQueriesCount || 0,
+        aiQueriesCount,
         studyHours: userStudyHours,
         classRank: userClassRank,
         streak: userStreak
       },
       subjects,
-      todos: todos.map(t => ({ id: t._id, text: t.text, completed: t.completed })),
+      todos: todos.map(toTodo),
       activities: activities.map(a => ({ id: a._id, text: a.text, badge: a.badge, createdAt: a.createdAt }))
     });
   } catch (error) {
-    console.warn('MongoDB query timed out in getDashboardData, returning fallback response:', error.message);
-    res.json({
-      stats: {
-        overallSyllabusProgress: 0,
-        aiQueriesCount: 0,
-        studyHours: 0.0,
-        classRank: '#--',
-        streak: 1
-      },
-      subjects: [],
-      todos: DEFAULT_TODOS,
-      activities: DEFAULT_ACTIVITIES
-    });
+    next(error);
   }
 };
 
 /**
- * @desc    Get student todos
+ * @desc    Get the signed-in student's todos
  * @route   GET /api/student/todos
- * @access  Public / Student
+ * @access  Private / Student
  */
-export const getTodos = async (req, res) => {
+export const getTodos = async (req, res, next) => {
   try {
-    const userId = req.user ? req.user._id : null;
-    await seedTodosIfEmpty(userId);
-    const filter = userId ? { user: userId } : {};
-    const todos = await Todo.find(filter).sort({ createdAt: -1 }).maxTimeMS(3000);
-    res.json(todos.map(t => ({ id: t._id, text: t.text, completed: t.completed })));
+    const todos = await Todo.find({ user: req.user._id }).sort({ createdAt: -1 }).maxTimeMS(3000);
+    res.json(todos.map(toTodo));
   } catch (error) {
-    console.warn('MongoDB query timed out in getTodos, returning default todos:', error.message);
-    res.json(DEFAULT_TODOS);
+    next(error);
   }
 };
 
 /**
  * @desc    Create new todo task
  * @route   POST /api/student/todos
- * @access  Public / Student
+ * @access  Private / Student
  */
-export const createTodo = async (req, res) => {
+export const createTodo = async (req, res, next) => {
   const { text } = req.body;
-  if (!text || !text.trim()) {
+  if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ message: 'Task text is required' });
   }
 
-  const todoObj = {
-    id: `td-${Date.now()}`,
-    text: text.trim(),
-    completed: false
-  };
-
   try {
-    const todo = new Todo({
-      user: req.user ? req.user._id : null,
-      text: text.trim(),
-      completed: false
-    });
-    const savedTodo = await todo.save();
-    res.status(201).json({ id: savedTodo._id, text: savedTodo.text, completed: savedTodo.completed });
+    const saved = await Todo.create({ user: req.user._id, text: text.trim(), completed: false });
+    res.status(201).json(toTodo(saved));
   } catch (error) {
-    console.warn('MongoDB save timed out in createTodo, returning memory item:', error.message);
-    res.status(201).json(todoObj);
+    next(error);
   }
 };
+
+// A todo is only ever found through its owner, so another student's id is a 404.
+const findOwnTodo = (req) => Todo.findOne({ _id: req.params.id, user: req.user._id }).maxTimeMS(3000);
 
 /**
  * @desc    Toggle todo completion status
  * @route   PUT /api/student/todos/:id
- * @access  Public / Student
+ * @access  Private / Student
  */
-export const toggleTodo = async (req, res) => {
+export const toggleTodo = async (req, res, next) => {
   try {
-    const todo = await Todo.findById(req.params.id).maxTimeMS(3000);
-    if (todo) {
-      todo.completed = !todo.completed;
-      const updatedTodo = await todo.save();
-      return res.json({ id: updatedTodo._id, text: updatedTodo.text, completed: updatedTodo.completed });
-    }
+    const todo = await findOwnTodo(req);
+    if (!todo) return res.status(404).json({ message: 'Task not found' });
+    todo.completed = !todo.completed;
+    res.json(toTodo(await todo.save()));
   } catch (error) {
-    console.warn('MongoDB query failed in toggleTodo:', error.message);
+    next(error);
   }
-  res.json({ id: req.params.id, completed: true });
 };
 
 /**
  * @desc    Delete todo task
  * @route   DELETE /api/student/todos/:id
- * @access  Public / Student
+ * @access  Private / Student
  */
-export const deleteTodo = async (req, res) => {
+export const deleteTodo = async (req, res, next) => {
   try {
-    const todo = await Todo.findById(req.params.id).maxTimeMS(3000);
-    if (todo) {
-      await todo.deleteOne();
-    }
+    const todo = await findOwnTodo(req);
+    if (!todo) return res.status(404).json({ message: 'Task not found' });
+    await todo.deleteOne();
+    res.json({ message: 'Task removed successfully', id: req.params.id });
   } catch (error) {
-    console.warn('MongoDB delete failed in deleteTodo:', error.message);
+    next(error);
   }
-  res.json({ message: 'Task removed successfully', id: req.params.id });
 };
 
 /**
@@ -222,95 +232,8 @@ export const deleteTodo = async (req, res) => {
  */
 export const getStudentsAdmin = async (req, res, next) => {
   try {
-    let students = await User.find({ role: { $ne: 'admin' } }).sort({ createdAt: -1 });
-
-    if (students.length === 0) {
-      const initialSeeds = [
-        {
-          name: 'Alex Morgan',
-          email: 'alex.morgan@student.edu',
-          password: 'password123',
-          role: 'student',
-          phone: '+1 (555) 234-5678',
-          classId: 'Class 10',
-          board: 'CBSE',
-          status: 'Active',
-          studentId: 'STU-2026-1042',
-          dob: '2008-05-15',
-          gender: 'Male',
-          address: '42 Wallaby Way, Sydney',
-          parentName: 'Robert Morgan',
-          parentPhone: '+1 (555) 987-6543',
-          section: 'A',
-          rollNumber: '104',
-          batch: '2025-2026',
-          emailVerified: true
-        },
-        {
-          name: 'Sophia Chen',
-          email: 'sophia.chen@student.edu',
-          password: 'password123',
-          role: 'student',
-          phone: '+1 (555) 345-6789',
-          classId: 'Class 10',
-          board: 'CBSE',
-          status: 'Active',
-          studentId: 'STU-2026-1043',
-          dob: '2008-08-22',
-          gender: 'Female',
-          address: '88 Innovation Ave, Tech City',
-          parentName: 'David Chen',
-          parentPhone: '+1 (555) 876-5432',
-          section: 'B',
-          rollNumber: '108',
-          batch: '2025-2026',
-          emailVerified: true
-        },
-        {
-          name: 'Liam Johnson',
-          email: 'liam.j@student.edu',
-          password: 'password123',
-          role: 'student',
-          phone: '+1 (555) 456-7890',
-          classId: 'Class 9',
-          board: 'ICSE',
-          status: 'Suspended',
-          studentId: 'STU-2026-1044',
-          dob: '2009-03-10',
-          gender: 'Male',
-          address: '15 Oak Street, Springfield',
-          parentName: 'Sarah Johnson',
-          parentPhone: '+1 (555) 765-4321',
-          section: 'A',
-          rollNumber: '102',
-          batch: '2025-2026',
-          emailVerified: false
-        },
-        {
-          name: 'Emma Watson',
-          email: 'emma.w@student.edu',
-          password: 'password123',
-          role: 'student',
-          phone: '+1 (555) 567-8901',
-          classId: 'Class 12',
-          board: 'CBSE',
-          status: 'Active',
-          studentId: 'STU-2026-1045',
-          dob: '2007-11-04',
-          gender: 'Female',
-          address: '742 Evergreen Terrace, Sector 4',
-          parentName: 'John Watson',
-          parentPhone: '+1 (555) 654-3210',
-          section: 'C',
-          rollNumber: '120',
-          batch: '2024-2025',
-          emailVerified: true
-        }
-      ];
-
-      await User.insertMany(initialSeeds);
-      students = await User.find({ role: { $ne: 'admin' } }).sort({ createdAt: -1 });
-    }
+    // Never send password hashes or device push tokens to the browser.
+    const students = await User.find({ role: { $ne: 'admin' } }).select(PRIVATE_FIELDS).sort({ createdAt: -1 });
 
     res.json(students);
   } catch (error) {
@@ -335,13 +258,14 @@ export const createStudentAdmin = async (req, res, next) => {
       throw new Error('Please include name and email');
     }
 
-    const userExists = await User.findOne({ email });
-    if (userExists) {
+    if (await emailInUse(email)) {
       res.status(400);
       throw new Error('Student email already registered');
     }
 
-    const studentPassword = password || '123456';
+    // No fixed default password: generate a one-time one and show it to the admin once.
+    const temporaryPassword = password ? undefined : crypto.randomBytes(6).toString('base64url');
+    const studentPassword = password || temporaryPassword;
 
     const student = await User.create({
       name,
@@ -349,23 +273,23 @@ export const createStudentAdmin = async (req, res, next) => {
       password: studentPassword,
       role: 'student',
       phone: phone || '',
-      classId: classId || 'Class 10',
-      board: board || 'CBSE',
+      classId: classId || '',
+      board: board || '',
       status: status || 'Active',
-      studentId: studentId || `STU-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+      studentId: studentId || `STU-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
       dob: dob || '',
-      gender: gender || 'Male',
+      gender: gender || '',
       address: address || '',
       parentName: parentName || '',
       parentPhone: parentPhone || '',
-      section: section || 'A',
+      section: section || '',
       rollNumber: rollNumber || '',
-      batch: batch || '2025-2026',
+      batch: batch || '',
       photoUrl: photoUrl || '',
-      emailVerified: emailVerified !== undefined ? emailVerified : true
+      emailVerified: emailVerified !== undefined ? emailVerified : false
     });
 
-    res.status(201).json(student);
+    res.status(201).json({ ...toPublicStudent(student), ...(temporaryPassword && { temporaryPassword }) });
   } catch (error) {
     next(error);
   }
@@ -389,6 +313,13 @@ export const updateStudentAdmin = async (req, res, next) => {
       throw new Error('Student not found');
     }
 
+    if (email && String(email).trim().toLowerCase() !== String(student.email || '').toLowerCase()) {
+      if (await emailInUse(String(email).trim(), student._id)) {
+        res.status(400);
+        throw new Error('This email is already registered to another account.');
+      }
+    }
+
     student.name = name || student.name;
     student.email = email || student.email;
     student.phone = phone !== undefined ? phone : student.phone;
@@ -409,7 +340,7 @@ export const updateStudentAdmin = async (req, res, next) => {
     if (password) student.password = password;
 
     const updatedStudent = await student.save();
-    res.json(updatedStudent);
+    res.json(toPublicStudent(updatedStudent));
   } catch (error) {
     next(error);
   }

@@ -51,11 +51,14 @@ const StudentsList = ({
   const getDisplayId = (student) => {
     if (student.studentId) return student.studentId;
     if (student.displayId) return student.displayId;
-    if (student.id && student.id.length > 8) {
-      return `STU-2026-${student.id.slice(-4).toUpperCase()}`;
-    }
-    return student.id || 'STU-001';
+    return student.id || '—';
   };
+
+  // Batch filter options come from the students actually on the platform.
+  const batchOptions = React.useMemo(
+    () => [...new Set(students.map(s => s.batch).filter(Boolean))].sort().reverse(),
+    [students]
+  );
 
   // Filter students
   const filteredStudents = students.filter(student => {
@@ -67,7 +70,7 @@ const StudentsList = ({
       (student.phone && student.phone.includes(searchTerm));
 
     const matchesClass = selectedClass === 'All' || (student.grade || student.classId) === selectedClass;
-    const matchesBatch = selectedBatch === 'All' || (student.batch || '2025-2026') === selectedBatch;
+    const matchesBatch = selectedBatch === 'All' || student.batch === selectedBatch;
     const matchesStatus = selectedStatus === 'All' || student.status === selectedStatus;
 
     return matchesSearch && matchesClass && matchesBatch && matchesStatus;
@@ -183,9 +186,9 @@ const StudentsList = ({
               onChange={(e) => { setSelectedBatch(e.target.value); setCurrentPage(1); }}
             >
               <option value="All">All Batches</option>
-              <option value="2025-2026">2025-2026</option>
-              <option value="2024-2025">2024-2025</option>
-              <option value="2023-2024">2023-2024</option>
+              {batchOptions.map(batch => (
+                <option key={batch} value={batch}>{batch}</option>
+              ))}
             </select>
 
             <select 
@@ -297,8 +300,8 @@ const StudentsList = ({
 
                       <td className={styles.cellId}>{displayId}</td>
                       <td>
-                        <div>{student.grade || student.classId}</div>
-                        <div className={styles.subText}>{student.batch || '2025-2026'}</div>
+                        <div>{student.grade || student.classId || '—'}</div>
+                        <div className={styles.subText}>{student.batch || '—'}</div>
                       </td>
 
                       <td>

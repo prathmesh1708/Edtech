@@ -45,10 +45,13 @@ export const registerPushToken = async () => {
   }
 };
 
-/** Removes this browser's token from the server and Firebase. Call before clearing the session. */
-export const unregisterPushToken = async () => {
+/**
+ * Removes this browser's token from the server and Firebase. Call before clearing
+ * the session, passing the session's own bearer token: each portal stores its own
+ * (see sessionStore.js), and the caller is the only one that knows which is ending.
+ */
+export const unregisterPushToken = async (authToken) => {
   const fcmToken = localStorage.getItem(FCM_TOKEN_KEY);
-  const authToken = localStorage.getItem('sw_token'); // read now: logout clears it right after
   if (!fcmToken) return;
   localStorage.removeItem(FCM_TOKEN_KEY);
   try {

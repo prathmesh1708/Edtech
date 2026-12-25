@@ -1,25 +1,40 @@
 import React, { useState, useEffect } from 'react';
 import { NavLink, Outlet, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { Home, LogOut, Settings, Bell, BookOpen, FileText, Trash2, X, Library, Bookmark } from 'lucide-react';
+import { Home, LogOut, Settings, Bell, BookOpen, FileText, Trash2, X, Library, Bookmark, Sparkles } from 'lucide-react';
 import Logo from '../../../../../src/views/components/common/Logo/Logo';
 import { ROUTES } from '../../../../../src/config/routes';
 import { useAuth } from '../../../../../src/models/context/AuthContext';
+import { studentPortalRedirect } from '../../../../../src/models/auth/portalAccess';
+import { PORTALS, readToken } from '../../../../../src/models/auth/sessionStore';
 import Avatar from '../../../../../src/views/components/common/Avatar/Avatar';
 import Button from '../../../../../src/views/components/common/Button/Button';
 import { API_BASE_URL } from '../../../../../src/config/constants';
 import styles from '../../../../../src/views/components/layout/StudentLayout.module.css';
 
+// Notification routes need the signed-in student's token — this portal's own,
+// never an admin signed in alongside them. See sessionStore.js.
+const authHeaders = () => {
+  const token = readToken(PORTALS.STUDENT);
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 const MENU_ITEMS = [
   { path: ROUTES.STUDENT_DASHBOARD, label: 'Home', icon: Home },
   { path: ROUTES.MY_SYLLABUS, label: 'My Syllabus', icon: BookOpen },
+  { path: ROUTES.AI_CHAT, label: 'AI Chat', icon: Sparkles },
   { path: ROUTES.NOTES, label: 'Notes', icon: FileText },
   { path: ROUTES.STUDY_MATERIALS, label: 'Study Materials', icon: Library },
   { path: ROUTES.BOOKMARKS, label: 'Bookmarks', icon: Bookmark },
   { path: ROUTES.SETTINGS, label: 'Settings', icon: Settings },
 ];
 
+const BOTTOM_NAV_ITEMS = MENU_ITEMS.filter(
+  (item) => ![ROUTES.MY_SYLLABUS, ROUTES.STUDY_MATERIALS, ROUTES.BOOKMARKS].includes(item.path)
+);
+
 const StudentLayout = () => {
   const { user, logout, loading, isAuthenticated } = useAuth();
+  const redirectTo = studentPortalRedirect({ isAuthenticated, role: user?.role });
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -36,11 +51,14 @@ const StudentLayout = () => {
   const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
+    // Nothing to poll while the session is being sent elsewhere: these are the
+    // signed-in student's notifications, and the effect still runs on the render
+    // that returns <Navigate>.
+    if (redirectTo) return undefined;
+
     const fetchNotifications = async () => {
       try {
-        const userId = user?._id || '';
-        const role = user?.role || 'student';
-        const res = await fetch(`${API_BASE_URL}/notifications/user?role=${role}&userId=${userId}`);
+        const res = await fetch(`${API_BASE_URL}/notifications/user`, { headers: authHeaders() });
         if (res.ok) {
           const data = await res.json();
           setNotifications(data);
@@ -53,7 +71,7 @@ const StudentLayout = () => {
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 10000);
     return () => clearInterval(interval);
-  }, [user]);
+  }, [user, redirectTo]);
 
   if (loading) {
     return (
@@ -63,12 +81,15 @@ const StudentLayout = () => {
     );
   }
 
-  if (!isAuthenticated) {
-    return <Navigate to={ROUTES.LOGIN} replace />;
+  // Signed out -> login; signed in as an admin -> the admin console. Without the
+  // role check the admin's own name and avatar render in the student portal.
+  if (redirectTo) {
+    return <Navigate to={redirectTo} replace />;
   }
 
-  // Temporary mock user if not logged in
-  const currentUser = user || { name: 'Aarav Sharma', classId: '10', board: 'CBSE', email: 'aarav.sharma@gmail.com' };
+  // Past the isAuthenticated guard above there is always a signed-in user; the
+  // empty object only keeps property reads safe while the context settles.
+  const currentUser = user || {};
 
   // Calculate unread count
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -78,7 +99,7 @@ const StudentLayout = () => {
     try {
       await fetch(`${API_BASE_URL}/notifications/read-all`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ userId: user?._id }),
       });
     } catch (err) {
@@ -91,7 +112,7 @@ const StudentLayout = () => {
     try {
       await fetch(`${API_BASE_URL}/notifications/${id}/read`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ userId: user?._id }),
       });
     } catch (err) {
@@ -104,7 +125,7 @@ const StudentLayout = () => {
     try {
       await fetch(`${API_BASE_URL}/notifications/clear-all`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ userId: user?._id }),
       });
     } catch (err) {
@@ -115,9 +136,9 @@ const StudentLayout = () => {
   const clearSingleNotification = async (id) => {
     setNotifications(prev => prev.filter(n => n.id !== id && n._id !== id));
     try {
-      await fetch(`${API_BASE_URL}/notifications/${id}`, {
+      await fetch(`${API_BASE_URL}/notifications/${id}/dismiss`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ userId: user?._id }),
       });
     } catch (err) {
@@ -223,23 +244,8 @@ const StudentLayout = () => {
                     style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 100, cursor: 'default' }} 
                     onClick={() => setShowNotifications(false)} 
                   />
-                  <div style={{
-                    position: 'absolute',
-                    top: '100%',
-                    right: 0,
-                    marginTop: '8px',
-                    width: '320px',
-                    background: 'var(--color-surface)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-lg)',
-                    boxShadow: 'var(--shadow-lg)',
-                    padding: 'var(--space-4)',
-                    zIndex: 101,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '12px'
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--color-border-light)', paddingBottom: '8px' }}>
+                  <div className={styles.notificationsDropdown}>
+                    <div className={styles.notificationsHeader}>
                       <span style={{ fontWeight: '700', fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)' }}>Notifications</span>
                       <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                         {notifications.length > 0 && (
@@ -261,7 +267,7 @@ const StudentLayout = () => {
                         )}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '240px', overflowY: 'auto' }}>
+                    <div className={styles.notificationsList}>
                       {notifications.length === 0 ? (
                         <p style={{ textAlign: 'center', color: 'var(--color-text-tertiary)', fontSize: 'var(--text-xs)', padding: '16px 0' }}>
                           No notifications
@@ -271,26 +277,17 @@ const StudentLayout = () => {
                           <div 
                             key={n.id} 
                             onClick={() => toggleRead(n.id)}
+                            className={styles.notificationItem}
                             style={{ 
-                              padding: '8px 12px', 
-                              borderRadius: 'var(--radius-md)', 
                               background: n.read ? 'transparent' : 'var(--color-bg)', 
-                              cursor: 'pointer',
-                              borderLeft: n.read ? '3px solid transparent' : '3px solid var(--color-accent)',
-                              transition: 'all 0.2s',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '4px'
+                              borderLeft: n.read ? '3px solid transparent' : '3px solid var(--color-accent)'
                             }}
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                              <p style={{ 
-                                fontSize: 'var(--text-xs)', 
-                                fontWeight: n.read ? '400' : '600', 
-                                color: 'var(--color-text-primary)',
-                                lineHeight: '1.4',
-                                flex: 1
-                              }}>
+                              <p 
+                                className={styles.notificationText}
+                                style={{ fontWeight: n.read ? '400' : '600' }}
+                              >
                                 {n.text}
                               </p>
                               <button 
@@ -298,13 +295,13 @@ const StudentLayout = () => {
                                   e.stopPropagation();
                                   clearSingleNotification(n.id);
                                 }}
-                                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-tertiary)', padding: '2px' }}
+                                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-tertiary)', padding: '4px', display: 'flex', alignItems: 'center' }}
                                 title="Clear notification"
                               >
-                                <X size={12} />
+                                <X size={14} />
                               </button>
                             </div>
-                            <span style={{ fontSize: '9px', color: 'var(--color-text-tertiary)' }}>{n.time}</span>
+                            <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)' }}>{n.time}</span>
                           </div>
                         ))
                       )}
@@ -334,7 +331,9 @@ const StudentLayout = () => {
               >
                 <div className={styles.userMeta}>
                   <span className={styles.userName}>{currentUser.name}</span>
-                  <span className={styles.userClass}>Class {currentUser.classId}th • {currentUser.board?.toUpperCase() || 'CBSE'}</span>
+                  <span className={styles.userClass}>
+                    {[currentUser.classId && `Class ${currentUser.classId}`, currentUser.board?.toUpperCase()].filter(Boolean).join(' • ')}
+                  </span>
                 </div>
                 <Avatar name={currentUser.name} size="md" />
               </div>
@@ -345,21 +344,7 @@ const StudentLayout = () => {
                     style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 100, cursor: 'default' }} 
                     onClick={() => setShowProfileMenu(false)} 
                   />
-                  <div style={{
-                    position: 'absolute',
-                    top: '100%',
-                    right: 0,
-                    marginTop: '8px',
-                    width: '200px',
-                    background: 'var(--color-surface)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-lg)',
-                    boxShadow: 'var(--shadow-lg)',
-                    padding: '8px 0',
-                    zIndex: 101,
-                    display: 'flex',
-                    flexDirection: 'column'
-                  }}>
+                  <div className={styles.profileDropdown}>
                     <div style={{ padding: '8px 16px', borderBottom: '1px solid var(--color-border-light)', marginBottom: '4px' }}>
                       <p style={{ fontWeight: '700', fontSize: 'var(--text-xs)', color: 'var(--color-text-primary)' }}>{currentUser.name}</p>
                       <p style={{ fontSize: '10px', color: 'var(--color-text-tertiary)' }}>{currentUser.email}</p>
@@ -432,7 +417,7 @@ const StudentLayout = () => {
 
       {/* Bottom Nav Bar for Mobile */}
       <nav className={styles.bottomNav}>
-        {MENU_ITEMS.map((item) => {
+        {BOTTOM_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = location.pathname === item.path;
           return (

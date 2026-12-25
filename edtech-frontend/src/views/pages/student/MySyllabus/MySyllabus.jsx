@@ -1,20 +1,21 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  BookOpen, 
-  ChevronRight, 
+import {
+  BookOpen,
+  ChevronRight,
   ChevronDown,
   ChevronUp,
-  AlertCircle, 
-  RefreshCw, 
-  CheckCircle2, 
-  ShieldCheck, 
-  Zap, 
-  CheckSquare, 
-  Square, 
-  CreditCard, 
-  Lock, 
-  XCircle 
+  AlertCircle,
+  RefreshCw,
+  CheckCircle2,
+  ShieldCheck,
+  Zap,
+  CheckSquare,
+  Square,
+  CreditCard,
+  Lock,
+  XCircle,
+  Calendar,
 } from 'lucide-react';
 import { BOARDS, CLASSES, STATE_BOARDS, resolveBoardInfo } from '../../../../config/constants';
 import { ROUTES, generateRoute } from '../../../../config/routes';
@@ -24,29 +25,39 @@ import Button from '../../../components/common/Button/Button';
 import CustomSelect from '../../../components/common/CustomSelect/CustomSelect';
 import styles from './MySyllabus.module.css';
 
+const formatExpiryDate = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
 const MySyllabus = () => {
   const navigate = useNavigate();
   const {
     subjects,
     allSubjects,
     plans,
-    currentPlan,
+    plansLoading,
     loading,
     selectedBoard,
     selectedStateBoard,
     selectedClass,
-    selectedPlanId,
-    userSubscriptionStatus,
+    activeSubscriptions,
+    subscriptionLoading,
+    paymentProcessing,
     paymentMessage,
+    paymentMessageType,
+    isSubjectUnlocked,
     subjectPricing,
     cycleSettings,
     selectBoard,
     selectStateBoard,
     selectClass,
-    selectPlan,
     createCustomPlan,
     initiateRazorpayPayment,
-    refreshSubjects
+    refreshSubjects,
+    refreshSubscriptions,
   } = useSyllabusController();
 
   const [customSelectedSubjects, setCustomSelectedSubjects] = useState([]);
@@ -56,14 +67,14 @@ const MySyllabus = () => {
 
   const handleSubjectToggle = (subjName) => {
     setIsBuilderExpanded(true);
-    setCustomSelectedSubjects(prev => 
-      prev.includes(subjName) ? prev.filter(s => s !== subjName) : [...prev, subjName]
+    setCustomSelectedSubjects((prev) =>
+      prev.includes(subjName) ? prev.filter((s) => s !== subjName) : [...prev, subjName]
     );
   };
 
   const handleSelectAllSubjects = () => {
     setIsBuilderExpanded(true);
-    const allNames = (allSubjects || subjects || []).map(s => s.name || s.subjectName);
+    const allNames = (allSubjects || subjects || []).map((s) => s.name || s.subjectName);
     setCustomSelectedSubjects(allNames);
   };
 
@@ -74,67 +85,78 @@ const MySyllabus = () => {
     if (val === 'ALL') {
       handleSelectAllSubjects();
     } else if (!customSelectedSubjects.includes(val)) {
-      setCustomSelectedSubjects(prev => [...prev, val]);
+      setCustomSelectedSubjects((prev) => [...prev, val]);
     }
   };
 
   const handleSubjectRemove = (subjName) => {
-    setCustomSelectedSubjects(prev => prev.filter(s => s !== subjName));
+    setCustomSelectedSubjects((prev) => prev.filter((s) => s !== subjName));
   };
 
   const baseMonthlyPrice = subjectPricing?.perSubjectMonthly || 499;
   const qDiscount = cycleSettings?.quarterlyDiscount || 10;
   const yDiscount = cycleSettings?.yearlyDiscount || 20;
 
-  const count = (customSelectedSubjects || []).length;
+  const availableSubjectList = allSubjects && allSubjects.length > 0 ? allSubjects : subjects;
+  const monthlySubtotal = (customSelectedSubjects || []).reduce((sum, sName) => {
+    const subj = availableSubjectList.find((item) => (item.name || item.subjectName) === sName);
+    const p = Number(subj?.price);
+    return sum + (p > 0 ? p : baseMonthlyPrice);
+  }, 0);
+
   let grossPrice = 0;
   let calculatedTotalPrice = 0;
   let savingsAmount = 0;
   let activeDiscountLabel = '';
 
   if (customDuration === 'Yearly') {
-    grossPrice = count * baseMonthlyPrice * 12;
+    grossPrice = monthlySubtotal * 12;
     const discAmount = grossPrice * (yDiscount / 100);
     calculatedTotalPrice = Math.round(grossPrice - discAmount);
     savingsAmount = Math.round(discAmount);
     activeDiscountLabel = `${yDiscount}% Admin Yearly Discount`;
   } else if (customDuration === 'Quarterly') {
-    grossPrice = count * baseMonthlyPrice * 3;
+    grossPrice = monthlySubtotal * 3;
     const discAmount = grossPrice * (qDiscount / 100);
     calculatedTotalPrice = Math.round(grossPrice - discAmount);
     savingsAmount = Math.round(discAmount);
     activeDiscountLabel = `${qDiscount}% Admin Quarterly Discount`;
   } else {
-    grossPrice = count * baseMonthlyPrice;
+    grossPrice = monthlySubtotal;
     calculatedTotalPrice = grossPrice;
     savingsAmount = 0;
     activeDiscountLabel = 'Standard Monthly Rate';
   }
 
   const handleActivateCustomPlan = () => {
-    if (customSelectedSubjects.length === 0) return;
+    if (customSelectedSubjects.length === 0 || paymentProcessing) return;
     createCustomPlan(customSelectedSubjects, customDuration);
   };
 
-  const isSubscribed = userSubscriptionStatus === 'ACTIVE';
-
-  const handleSubjectClick = (subjectId) => {
-    if (!isSubscribed) {
-      alert('Subscription plan required to access course content! Please select and purchase a plan below.');
+  const handleSubjectClick = (subj) => {
+    const unlocked = isSubjectUnlocked(subj);
+    if (!unlocked) {
       const plansSection = document.getElementById('subscription-plans-section');
       if (plansSection) {
         plansSection.scrollIntoView({ behavior: 'smooth' });
       }
       return;
     }
-    navigate(generateRoute(ROUTES.SUBJECT_DETAIL, { subjectId }));
+    navigate(generateRoute(ROUTES.SUBJECT_DETAIL, { subjectId: subj.id || subj._id }));
+  };
+
+  const handleRefreshAll = () => {
+    refreshSubjects();
+    refreshSubscriptions();
   };
 
   const selectedBoardObj = selectedBoard === 'state'
     ? resolveBoardInfo(selectedStateBoard)
-    : (BOARDS.find(b => b.id === selectedBoard) || { name: selectedBoard?.toUpperCase() });
-  const selectedClassObj = CLASSES.find(c => String(c.id) === selectedClass) || { name: `Class ${selectedClass}` };
-  const availableSubjectList = allSubjects && allSubjects.length > 0 ? allSubjects : subjects;
+    : (BOARDS.find((b) => b.id === selectedBoard) || { name: selectedBoard?.toUpperCase() });
+  const selectedClassObj = CLASSES.find((c) => String(c.id) === String(selectedClass))
+    || { name: selectedClass ? `Class ${selectedClass}` : 'No class selected' };
+
+  const unlockedCount = subjects.filter((s) => isSubjectUnlocked(s)).length;
 
   return (
     <div className={styles.container}>
@@ -143,11 +165,13 @@ const MySyllabus = () => {
           <div>
             <h2 className={styles.headerTitle}>Syllabus & Subscription Hub</h2>
             <p className={styles.headerSubtitle}>
-              Choose a preset subscription plan or build a custom subject-wise plan tailored to your needs.
+              {selectedClass
+                ? <>Showing <strong>{selectedBoardObj.name}</strong> · <strong>{selectedClassObj.name}</strong>. Your active subscriptions stay linked to your account across every login and device.</>
+                : <>Select your <strong>class</strong> below to load your syllabus.</>}
             </p>
           </div>
-          <button onClick={refreshSubjects} className={styles.refreshButton}>
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+          <button onClick={handleRefreshAll} className={styles.refreshButton}>
+            <RefreshCw size={14} className={loading || subscriptionLoading ? 'animate-spin' : ''} />
             Refresh
           </button>
         </div>
@@ -157,7 +181,7 @@ const MySyllabus = () => {
             <CustomSelect label="BOARD" value={selectedBoard} options={BOARDS} onChange={(val) => selectBoard(val)} />
           </div>
           <div className={styles.filterGroup}>
-            <CustomSelect label="CLASS" value={selectedClass} options={CLASSES.map(c => ({ id: String(c.id), name: c.name }))} onChange={(val) => selectClass(val)} />
+            <CustomSelect label="CLASS" value={selectedClass} options={CLASSES.map((c) => ({ id: String(c.id), name: c.name }))} onChange={(val) => selectClass(val)} />
           </div>
           {selectedBoard === 'state' && (
             <div className={`${styles.filterGroup} ${styles.filterGroupStateBoard}`}>
@@ -168,26 +192,68 @@ const MySyllabus = () => {
       </div>
 
       {paymentMessage && (
-        <div className={`${styles.paymentBanner} ${userSubscriptionStatus === 'ACTIVE' ? styles.paymentBannerSuccess : styles.paymentBannerError}`}>
-          {userSubscriptionStatus === 'ACTIVE' ? (
+        <div className={`${styles.paymentBanner} ${paymentMessageType === 'success' ? styles.paymentBannerSuccess : styles.paymentBannerError}`}>
+          {paymentMessageType === 'success' ? (
             <CheckCircle2 size={24} color="#16A34A" style={{ flexShrink: 0 }} />
           ) : (
             <XCircle size={24} color="#DC2626" style={{ flexShrink: 0 }} />
           )}
           <div style={{ flex: 1 }}>
-            <h4 className={styles.paymentBannerTitle} style={{ color: userSubscriptionStatus === 'ACTIVE' ? '#14532D' : '#7F1D1D' }}>
-              {userSubscriptionStatus === 'ACTIVE' ? 'Razorpay Payment Successful' : 'Razorpay Payment Failed / Canceled'}
+            <h4 className={styles.paymentBannerTitle} style={{ color: paymentMessageType === 'success' ? '#14532D' : '#7F1D1D' }}>
+              {paymentMessageType === 'success' ? 'Razorpay Payment Verified & Saved' : 'Razorpay Payment Failed / Canceled'}
             </h4>
-            <p className={styles.paymentBannerText} style={{ color: userSubscriptionStatus === 'ACTIVE' ? '#166534' : '#991B1B' }}>
+            <p className={styles.paymentBannerText} style={{ color: paymentMessageType === 'success' ? '#166534' : '#991B1B' }}>
               {paymentMessage}
             </p>
           </div>
         </div>
       )}
 
+      {!subscriptionLoading && activeSubscriptions.length > 0 && (
+        <div
+          style={{
+            background: 'rgba(34, 197, 94, 0.08)',
+            border: '1px solid rgba(34, 197, 94, 0.3)',
+            borderRadius: 'var(--radius-xl)',
+            padding: '16px 20px',
+            marginBottom: 'var(--space-6)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', color: '#15803D', fontWeight: 800, fontSize: 'var(--text-sm)' }}>
+            <CheckCircle2 size={18} />
+            Active Subscriptions on Your Account ({activeSubscriptions.length})
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            {activeSubscriptions.map((sub) => (
+              <div
+                key={sub._id || sub.id}
+                style={{
+                  background: 'var(--color-surface)',
+                  border: '1px solid rgba(34, 197, 94, 0.25)',
+                  borderRadius: '10px',
+                  padding: '8px 12px',
+                  fontSize: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+              >
+                <span style={{ fontWeight: 800, color: 'var(--color-text-primary)' }}>{sub.planName}</span>
+                <span style={{ color: 'var(--color-text-secondary)' }}>
+                  {sub.targetClass || 'All Classes'} · {sub.targetSubject || 'All Subjects'}
+                </span>
+                <span style={{ color: '#15803D', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <Calendar size={11} /> Valid till {formatExpiryDate(sub.expiresAt)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className={`${styles.builderCard} ${isBuilderExpanded ? styles.builderCardExpanded : styles.builderCardCollapsed}`}>
-        <div 
-          className={styles.builderTop} 
+        <div
+          className={styles.builderTop}
           onClick={() => setIsBuilderExpanded(!isBuilderExpanded)}
           role="button"
           tabIndex={0}
@@ -210,9 +276,9 @@ const MySyllabus = () => {
                 <span className={styles.priceCount}>({customSelectedSubjects.length} sub)</span>
               </div>
             )}
-            <button 
-              type="button" 
-              className={styles.builderToggleBtn} 
+            <button
+              type="button"
+              className={styles.builderToggleBtn}
               onClick={(e) => { e.stopPropagation(); setIsBuilderExpanded(!isBuilderExpanded); }}
             >
               {isBuilderExpanded ? (
@@ -233,7 +299,7 @@ const MySyllabus = () => {
                 <span className={styles.priceNet}>₹{calculatedTotalPrice}</span>
               </div>
               {savingsAmount > 0 ? (
-                <span className={styles.priceSavings}>🔥 SAVE ₹{savingsAmount} ({activeDiscountLabel})</span>
+                <span className={styles.priceSavings}>SAVE ₹{savingsAmount} ({activeDiscountLabel})</span>
               ) : (
                 <span className={styles.priceStandard}>{customSelectedSubjects.length} {customSelectedSubjects.length === 1 ? 'subject' : 'subjects'} (Standard Rate)</span>
               )}
@@ -244,12 +310,12 @@ const MySyllabus = () => {
                 <label className={styles.fieldLabel}>1. Select Subject:</label>
                 <select className={styles.subjectSelect} value="" onChange={handleSubjectDropdownSelect}>
                   <option value="" disabled style={{ background: '#1E1B4B', color: '#FFFFFF' }}>-- Click to Select Subject --</option>
-                  <option value="ALL" style={{ background: '#1E1B4B', color: '#86EFAC' }}>✨ Select All Available Subjects ({availableSubjectList.length})</option>
-                  {availableSubjectList.map(subj => {
+                  <option value="ALL" style={{ background: '#1E1B4B', color: '#86EFAC' }}>Select All Available Subjects ({availableSubjectList.length})</option>
+                  {availableSubjectList.map((subj) => {
                     const sName = subj.name || subj.subjectName;
                     return (
                       <option key={subj.id || subj._id || sName} value={sName} style={{ background: '#1E1B4B', color: '#FFFFFF' }}>
-                        📚 {sName} ({subj.code || subj.subjectCode || selectedClassObj.name})
+                        {sName} ({subj.code || subj.subjectCode || selectedClassObj.name})
                       </option>
                     );
                   })}
@@ -262,8 +328,8 @@ const MySyllabus = () => {
                   {[
                     { id: 'Monthly', label: 'Monthly', badge: 'Base' },
                     { id: 'Quarterly', label: 'Quarterly', badge: `${qDiscount}% OFF` },
-                    { id: 'Yearly', label: 'Yearly', badge: `${yDiscount}% OFF` }
-                  ].map(cycle => (
+                    { id: 'Yearly', label: 'Yearly', badge: `${yDiscount}% OFF` },
+                  ].map((cycle) => (
                     <button
                       key={cycle.id}
                       type="button"
@@ -280,12 +346,16 @@ const MySyllabus = () => {
               <div className={styles.activateBtnWrap}>
                 <button
                   type="button"
-                  disabled={customSelectedSubjects.length === 0}
+                  disabled={customSelectedSubjects.length === 0 || paymentProcessing}
                   onClick={handleActivateCustomPlan}
-                  className={`${styles.activateBtn} ${customSelectedSubjects.length > 0 ? styles.activateBtnEnabled : styles.activateBtnDisabled}`}
+                  className={`${styles.activateBtn} ${customSelectedSubjects.length > 0 && !paymentProcessing ? styles.activateBtnEnabled : styles.activateBtnDisabled}`}
                 >
                   <CreditCard size={15} />
-                  {customSelectedSubjects.length > 0 ? `Pay ₹${calculatedTotalPrice} via Razorpay` : 'Select at least 1 subject'}
+                  {paymentProcessing
+                    ? 'Processing...'
+                    : customSelectedSubjects.length > 0
+                      ? `Pay ₹${calculatedTotalPrice} via Razorpay`
+                      : 'Select at least 1 subject'}
                 </button>
               </div>
             </div>
@@ -302,7 +372,7 @@ const MySyllabus = () => {
                 {customSelectedSubjects.length === 0 ? (
                   <span className={styles.emptyPillsText}>No subjects selected yet. Choose subjects from the dropdown above.</span>
                 ) : (
-                  customSelectedSubjects.map(sName => (
+                  customSelectedSubjects.map((sName) => (
                     <span key={sName} className={styles.subjectChip}>
                       <CheckCircle2 size={12} color="#86EFAC" />
                       {sName}
@@ -314,7 +384,7 @@ const MySyllabus = () => {
 
               {subjectDropdownOpen && (
                 <div className={styles.checkboxesGrid}>
-                  {availableSubjectList.map(subj => {
+                  {availableSubjectList.map((subj) => {
                     const sName = subj.name || subj.subjectName;
                     const checked = customSelectedSubjects.includes(sName);
                     return (
@@ -333,8 +403,8 @@ const MySyllabus = () => {
             </div>
 
             <div className={styles.builderCollapseRow}>
-              <button 
-                type="button" 
+              <button
+                type="button"
                 className={styles.builderBottomCollapseBtn}
                 onClick={() => setIsBuilderExpanded(false)}
               >
@@ -349,15 +419,27 @@ const MySyllabus = () => {
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionTitle}>
             <ShieldCheck size={20} color="var(--color-primary)" />
-            Preset Subscription Plans (Admin Panel)
+            Preset Subscription Plans
           </h3>
           <span className={styles.sectionSubtitle}>Click to pay & activate plan via Razorpay</span>
         </div>
 
+        {plansLoading && (
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+            Loading subscription plans...
+          </p>
+        )}
+        {!plansLoading && (!plans || plans.length === 0) && (
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+            No subscription plans are available right now.
+          </p>
+        )}
+
         <div className={styles.planGrid}>
-          {plans && plans.map((plan) => {
-            const planId = plan._id || plan.id;
-            const isSelected = selectedPlanId === planId && userSubscriptionStatus === 'ACTIVE';
+          {!plansLoading && plans && plans.map((plan) => {
+            const planId = String(plan._id || plan.id);
+            const activeSubForPlan = activeSubscriptions.find((s) => String(s.plan || '') === planId);
+            const isPlanActive = Boolean(activeSubForPlan);
             const durationLower = (plan.duration || 'Monthly').toLowerCase();
 
             return (
@@ -365,8 +447,8 @@ const MySyllabus = () => {
                 key={planId}
                 className={styles.planCard}
                 style={{
-                  borderColor: isSelected ? 'var(--color-primary)' : 'var(--color-border-light)',
-                  boxShadow: isSelected ? '0 8px 24px rgba(56, 189, 248, 0.18)' : 'var(--shadow-sm)'
+                  borderColor: isPlanActive ? 'var(--color-success)' : 'var(--color-border-light)',
+                  boxShadow: isPlanActive ? '0 8px 24px rgba(34, 197, 94, 0.16)' : 'var(--shadow-sm)',
                 }}
               >
                 <div>
@@ -374,9 +456,9 @@ const MySyllabus = () => {
                     <Badge variant={durationLower.includes('year') ? 'primary' : durationLower.includes('quarter') ? 'warning' : 'neutral'} size="sm">
                       {(plan.duration || 'Monthly').toUpperCase()}
                     </Badge>
-                    {isSelected && (
+                    {isPlanActive && (
                       <Badge variant="success" size="sm" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                        <CheckCircle2 size={12} /> ACTIVE PLAN
+                        <CheckCircle2 size={12} /> ACTIVE
                       </Badge>
                     )}
                   </div>
@@ -399,8 +481,14 @@ const MySyllabus = () => {
 
                   <div style={{ background: 'var(--color-bg)', padding: '8px 12px', borderRadius: '8px', marginBottom: '16px', fontSize: '12px', color: 'var(--color-text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
                     <span>Active Members:</span>
-                    <b>{plan.subscribers || 1}</b>
+                    <b>{plan.subscribers ?? 0}</b>
                   </div>
+
+                  {isPlanActive && (
+                    <div style={{ fontSize: '12px', color: '#15803D', fontWeight: 600, marginBottom: '12px' }}>
+                      Valid till {formatExpiryDate(activeSubForPlan.expiresAt)}
+                    </div>
+                  )}
 
                   {plan.features && (
                     <div style={{ marginBottom: '16px' }}>
@@ -418,13 +506,18 @@ const MySyllabus = () => {
                 </div>
 
                 <Button
-                  variant={isSelected ? 'primary' : 'outline'}
+                  variant={isPlanActive ? 'primary' : 'outline'}
                   size="sm"
+                  disabled={paymentProcessing}
                   style={{ width: '100%', marginTop: '12px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                   onClick={() => initiateRazorpayPayment(plan)}
                 >
                   <CreditCard size={14} />
-                  {isSelected ? 'Active Plan (Pay to Extend)' : `Pay ₹${plan.price} via Razorpay`}
+                  {paymentProcessing
+                    ? 'Processing...'
+                    : isPlanActive
+                      ? 'Active Plan (Pay to Extend)'
+                      : `Pay ₹${plan.price} via Razorpay`}
                 </Button>
               </div>
             );
@@ -435,80 +528,72 @@ const MySyllabus = () => {
       <div className={styles.sectionHeader}>
         <div>
           <h3 className={styles.sectionTitle}>
-            Unlocked Subjects ({selectedBoardObj.name} - {selectedClassObj.name})
+            Your Subjects ({selectedBoardObj.name} - {selectedClassObj.name})
           </h3>
-          {currentPlan && userSubscriptionStatus === 'ACTIVE' && (
-            <span style={{ fontSize: '12px', color: 'var(--color-primary)', fontWeight: '600' }}>
-              Filtered by Active Subscription: {currentPlan.name} ({currentPlan.targetSubject || 'All Subjects'})
-            </span>
-          )}
+          <span style={{ fontSize: '12px', color: unlockedCount > 0 ? 'var(--color-success)' : 'var(--color-text-secondary)', fontWeight: '600' }}>
+            {subscriptionLoading
+              ? 'Checking your subscriptions...'
+              : `${unlockedCount} of ${subjects.length} subjects unlocked on your account`}
+          </span>
         </div>
         <span className={styles.sectionSubtitle}>
-          {userSubscriptionStatus === 'FAILED' ? 0 : subjects.length} Subjects accessible
+          {subjects.length} Total Subjects
         </span>
       </div>
 
-      {loading ? (
-        <div style={{ padding: '40px', textAlign: 'center', color: '#64748B' }}>Loading dynamic syllabus from backend...</div>
-      ) : userSubscriptionStatus === 'FAILED' ? (
-        <div className={styles.emptyState} style={{ background: '#FEF2F2', borderColor: '#FCA5A5' }}>
-          <Lock size={40} color="#DC2626" style={{ marginBottom: '12px' }} />
-          <h4 style={{ fontWeight: '800', color: '#991B1B', marginBottom: '6px' }}>Subjects Locked — Razorpay Payment Required</h4>
-          <p style={{ fontSize: 'var(--text-sm)', color: '#B91C1C', maxWidth: '480px', margin: '0 auto 16px auto' }}>
-            Your recent payment attempt failed or was canceled. Subjects remain locked until a valid Razorpay subscription payment is completed.
-          </p>
-          <Button variant="primary" style={{ background: '#DC2626', border: 'none' }} onClick={() => initiateRazorpayPayment(currentPlan || plans[0])}>
-            Retry Razorpay Payment (₹{currentPlan?.price || 999})
-          </Button>
-        </div>
+      {loading || subscriptionLoading ? (
+        <div style={{ padding: '40px', textAlign: 'center', color: '#64748B' }}>Loading syllabus and subscription status...</div>
       ) : subjects.length > 0 ? (
         <div className={styles.subjectsGrid}>
-          {subjects.map((subj) => (
-            <div
-              key={subj.id || subj._id}
-              className={styles.subjectCard}
-              onClick={() => handleSubjectClick(subj.id || subj._id)}
-            >
-              <div className={styles.subjectInfo}>
-                <div 
-                  className={styles.subjectIconWrap} 
-                  style={{ background: `${subj.color || '#1A73E8'}14`, color: subj.color || '#1A73E8' }}
-                >
-                  <BookOpen size={20} />
-                </div>
-                <div>
-                  <h4 className={styles.subjectName}>{subj.name || subj.subjectName}</h4>
-                  <span className={styles.subjectCount}>
-                    {subj.chapterCount || 0} {subj.chapterCount === 1 ? 'Chapter' : 'Chapters'}
-                  </span>
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {!isSubscribed && (
-                  <div className={styles.lockTag}>
-                    <Lock size={12} />
-                    <span>Locked</span>
+          {subjects.map((subj) => {
+            const unlocked = isSubjectUnlocked(subj);
+            return (
+              <div
+                key={subj.id || subj._id}
+                className={styles.subjectCard}
+                onClick={() => handleSubjectClick(subj)}
+              >
+                <div className={styles.subjectInfo}>
+                  <div
+                    className={styles.subjectIconWrap}
+                    style={{ background: `${subj.color || '#1A73E8'}14`, color: subj.color || '#1A73E8' }}
+                  >
+                    <BookOpen size={20} />
                   </div>
-                )}
-                {isSubscribed ? (
-                  <ChevronRight size={18} color="#94A3B8" />
-                ) : (
-                  <Lock size={18} color="#DC2626" />
-                )}
+                  <div>
+                    <h4 className={styles.subjectName}>{subj.name || subj.subjectName}</h4>
+                    <span className={styles.subjectCount}>
+                      {subj.chapterCount || 0} {subj.chapterCount === 1 ? 'Chapter' : 'Chapters'}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {unlocked ? (
+                    <>
+                      <Badge variant="success" size="sm">Unlocked</Badge>
+                      <ChevronRight size={18} color="#94A3B8" />
+                    </>
+                  ) : (
+                    <>
+                      <div className={styles.lockTag}>
+                        <Lock size={12} />
+                        <span>Locked</span>
+                      </div>
+                      <Lock size={18} color="#DC2626" />
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className={styles.emptyState}>
           <AlertCircle size={36} color="var(--color-text-tertiary)" style={{ marginBottom: '12px' }} />
-          <h4 style={{ fontWeight: '600', marginBottom: '4px' }}>No Subjects Included In This Plan</h4>
+          <h4 style={{ fontWeight: '600', marginBottom: '4px' }}>No Subjects Found</h4>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', maxWidth: '440px', margin: '0 auto 16px auto' }}>
-            The selected plan (<b>{currentPlan?.name}</b>) target subject is <b>{currentPlan?.targetSubject}</b>. Switch to <b>Basic All-Access Pass</b> or another plan to view all subjects for {selectedBoardObj.name} {selectedClassObj.name}.
+            No subjects are configured yet for {selectedBoardObj.name} {selectedClassObj.name}.
           </p>
-          <Button variant="primary" size="sm" onClick={() => selectPlan('PLAN001')}>
-            Switch to All-Access Pass
-          </Button>
         </div>
       )}
     </div>

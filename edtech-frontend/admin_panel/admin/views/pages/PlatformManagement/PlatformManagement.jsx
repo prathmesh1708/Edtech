@@ -3,40 +3,43 @@ import {
   Save, 
   Globe, 
   Shield, 
-  Bell, 
-  CreditCard,
-  Settings,
-  HelpCircle
+  CreditCard
 } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
+import { APP_NAME } from '../../../../../src/config/constants';
 import styles from './PlatformManagement.module.css';
+
+const STORAGE_KEY = 'admin_platform_settings';
+
+// Nothing here is invented: the only preset value is the app's own name, which
+// ships with the build. Everything else starts blank until an admin sets it.
+const DEFAULT_SETTINGS = {
+  // General Settings
+  platformName: APP_NAME,
+  supportEmail: '',
+  currency: 'INR (₹)',
+  maintenanceMode: false,
+
+  // Security & Roles
+  permStudents: false,
+  permContent: false,
+  permSettings: false,
+  permBilling: false,
+
+  // Billing
+  invoiceEmail: ''
+};
 
 const PlatformManagement = () => {
   const [activeTab, setActiveTab] = useState('general');
-  const [settings, setSettings] = useState({
-    // General Settings
-    platformName: 'Study Wisely Platform',
-    supportEmail: 'support@studywisely.in',
-    currency: 'INR (₹)',
-    maintenanceMode: false,
-    
-    // Security & Roles
-    twoFactorAuth: true,
-    passwordExpiry: '90 days',
-    sessionTimeout: '30 mins',
-    permStudents: true,
-    permContent: true,
-    permSettings: false,
-    permBilling: false,
-
-    // Notifications
-    emailAlerts: true,
-    smsAlerts: false,
-    pushNotifications: true,
-    weeklyDigest: true,
-
-    // Billing
-    invoiceEmail: 'finance@studywisely.in'
+  const [settings, setSettings] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+    } catch (e) {
+      console.error('Could not read saved platform settings', e);
+      return DEFAULT_SETTINGS;
+    }
   });
 
   const toast = useToast();
@@ -73,6 +76,7 @@ const PlatformManagement = () => {
       return;
     }
 
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     toast.success('All settings and configuration values have been saved successfully.', 'Configurations Saved');
   };
 
@@ -106,13 +110,6 @@ const PlatformManagement = () => {
             >
               <Shield size={18} />
               <span>Security & Roles</span>
-            </button>
-            <button 
-              className={`${styles.navItem} ${activeTab === 'notifications' ? styles.active : ''}`}
-              onClick={() => setActiveTab('notifications')}
-            >
-              <Bell size={18} />
-              <span>Notifications</span>
             </button>
             <button 
               className={`${styles.navItem} ${activeTab === 'billing' ? styles.active : ''}`}
@@ -151,6 +148,7 @@ const PlatformManagement = () => {
                 <input 
                   type="email" 
                   name="supportEmail"
+                  placeholder="support@yourdomain.com"
                   className={styles.input} 
                   value={settings.supportEmail} 
                   onChange={handleInputChange} 
@@ -195,181 +193,64 @@ const PlatformManagement = () => {
           {activeTab === 'security' && (
             <div className={styles.card}>
               <div>
-                <h2 className={styles.cardTitle}>Security & Access Levels</h2>
-                <p className={styles.cardSubtitle}>Configure credential rules, session timeouts, and role permissions.</p>
-              </div>
-
-              <div className={styles.switchGroup}>
-                <div className={styles.switchText}>
-                  <span className={styles.switchLabel}>Two-Factor Authentication (2FA)</span>
-                  <span className={styles.switchDesc}>Enforce email/SMS verification for admin logins.</span>
-                </div>
-                <label className={styles.switch}>
-                  <input 
-                    type="checkbox" 
-                    name="twoFactorAuth"
-                    checked={settings.twoFactorAuth}
-                    onChange={handleInputChange}
-                  />
-                  <span className={styles.slider}></span>
-                </label>
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Password Expiry Period</label>
-                <select 
-                  name="passwordExpiry"
-                  className={styles.select}
-                  value={settings.passwordExpiry}
-                  onChange={handleInputChange}
-                >
-                  <option>Never</option>
-                  <option>30 days</option>
-                  <option>90 days</option>
-                  <option>180 days</option>
-                </select>
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Session Timeout Duration</label>
-                <select 
-                  name="sessionTimeout"
-                  className={styles.select}
-                  value={settings.sessionTimeout}
-                  onChange={handleInputChange}
-                >
-                  <option>15 mins</option>
-                  <option>30 mins</option>
-                  <option>1 hour</option>
-                  <option>4 hours</option>
-                </select>
-              </div>
-
-              <div className={styles.formGroup} style={{ borderTop: '1px solid var(--color-border-light)', paddingTop: 'var(--space-4)', marginTop: 'var(--space-2)' }}>
-                <label className={styles.formLabel}>Default Moderator Permissions</label>
-                <div className={styles.checkboxList}>
-                  <label className={styles.checkboxItem}>
-                    <input 
-                      type="checkbox" 
-                      name="permStudents"
-                      className={styles.checkbox}
-                      checked={settings.permStudents}
-                      onChange={handleInputChange}
-                    />
-                    <div className={styles.checkboxText}>
-                      <span className={styles.checkboxLabel}>Manage Students</span>
-                      <span className={styles.checkboxDesc}>Allow creating, editing, and deleting student records.</span>
-                    </div>
-                  </label>
-
-                  <label className={styles.checkboxItem}>
-                    <input 
-                      type="checkbox" 
-                      name="permContent"
-                      className={styles.checkbox}
-                      checked={settings.permContent}
-                      onChange={handleInputChange}
-                    />
-                    <div className={styles.checkboxText}>
-                      <span className={styles.checkboxLabel}>Manage Content</span>
-                      <span className={styles.checkboxDesc}>Allow modifying course modules, resources, and video lessons.</span>
-                    </div>
-                  </label>
-
-                  <label className={styles.checkboxItem}>
-                    <input 
-                      type="checkbox" 
-                      name="permSettings"
-                      className={styles.checkbox}
-                      checked={settings.permSettings}
-                      onChange={handleInputChange}
-                    />
-                    <div className={styles.checkboxText}>
-                      <span className={styles.checkboxLabel}>Manage Settings</span>
-                      <span className={styles.checkboxDesc}>Allow altering platform branding and default values.</span>
-                    </div>
-                  </label>
-
-                  <label className={styles.checkboxItem}>
-                    <input 
-                      type="checkbox" 
-                      name="permBilling"
-                      className={styles.checkbox}
-                      checked={settings.permBilling}
-                      onChange={handleInputChange}
-                    />
-                    <div className={styles.checkboxText}>
-                      <span className={styles.checkboxLabel}>Manage Billing</span>
-                      <span className={styles.checkboxDesc}>Allow checking plan levels and updating card details.</span>
-                    </div>
-                  </label>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Notifications Tab */}
-          {activeTab === 'notifications' && (
-            <div className={styles.card}>
-              <div>
-                <h2 className={styles.cardTitle}>Global Notifications Settings</h2>
-                <p className={styles.cardSubtitle}>Turn on/off default message dispatches for learners and staff.</p>
+                <h2 className={styles.cardTitle}>Default Moderator Permissions</h2>
+                <p className={styles.cardSubtitle}>Configure role permissions and access levels for platform moderators.</p>
               </div>
 
               <div className={styles.checkboxList}>
                 <label className={styles.checkboxItem}>
                   <input 
                     type="checkbox" 
-                    name="emailAlerts"
+                    name="permStudents"
                     className={styles.checkbox}
-                    checked={settings.emailAlerts}
+                    checked={settings.permStudents}
                     onChange={handleInputChange}
                   />
                   <div className={styles.checkboxText}>
-                    <span className={styles.checkboxLabel}>Email alerts for new syllabus releases</span>
-                    <span className={styles.checkboxDesc}>Dispatches automated summaries whenever content shifts to Published status.</span>
+                    <span className={styles.checkboxLabel}>Manage Students</span>
+                    <span className={styles.checkboxDesc}>Allow creating, editing, and deleting student records.</span>
                   </div>
                 </label>
 
                 <label className={styles.checkboxItem}>
                   <input 
                     type="checkbox" 
-                    name="smsAlerts"
+                    name="permContent"
                     className={styles.checkbox}
-                    checked={settings.smsAlerts}
+                    checked={settings.permContent}
                     onChange={handleInputChange}
                   />
                   <div className={styles.checkboxText}>
-                    <span className={styles.checkboxLabel}>SMS updates for urgent notifications</span>
-                    <span className={styles.checkboxDesc}>Dispatches short-form alerts directly to parent phones on Warning events.</span>
+                    <span className={styles.checkboxLabel}>Manage Content</span>
+                    <span className={styles.checkboxDesc}>Allow modifying course modules, resources, and video lessons.</span>
                   </div>
                 </label>
 
                 <label className={styles.checkboxItem}>
                   <input 
                     type="checkbox" 
-                    name="pushNotifications"
+                    name="permSettings"
                     className={styles.checkbox}
-                    checked={settings.pushNotifications}
+                    checked={settings.permSettings}
                     onChange={handleInputChange}
                   />
                   <div className={styles.checkboxText}>
-                    <span className={styles.checkboxLabel}>In-app push notifications</span>
-                    <span className={styles.checkboxDesc}>Enables interactive alert icons on student dashboards.</span>
+                    <span className={styles.checkboxLabel}>Manage Settings</span>
+                    <span className={styles.checkboxDesc}>Allow altering platform branding and default values.</span>
                   </div>
                 </label>
 
                 <label className={styles.checkboxItem}>
                   <input 
                     type="checkbox" 
-                    name="weeklyDigest"
+                    name="permBilling"
                     className={styles.checkbox}
-                    checked={settings.weeklyDigest}
+                    checked={settings.permBilling}
                     onChange={handleInputChange}
                   />
                   <div className={styles.checkboxText}>
-                    <span className={styles.checkboxLabel}>Weekly digest email reporting</span>
-                    <span className={styles.checkboxDesc}>Prepares dashboard engagement trends for admin review.</span>
+                    <span className={styles.checkboxLabel}>Manage Billing</span>
+                    <span className={styles.checkboxDesc}>Allow checking plan levels and updating card details.</span>
                   </div>
                 </label>
               </div>
@@ -384,31 +265,12 @@ const PlatformManagement = () => {
                 <p className={styles.cardSubtitle}>Manage subscription models, check invoice history, and modify invoices.</p>
               </div>
 
-              {/* Billing Info Grid */}
-              <div className={styles.billingGrid}>
-                <div className={styles.billingItem}>
-                  <span className={styles.billingLabel}>Subscription Plan</span>
-                  <span className={styles.billingValue}>Enterprise Core</span>
-                </div>
-                <div className={styles.billingItem}>
-                  <span className={styles.billingLabel}>Billing Cycle</span>
-                  <span className={styles.billingValue}>Annual Tier</span>
-                </div>
-                <div className={styles.billingItem}>
-                  <span className={styles.billingLabel}>Renewal Date</span>
-                  <span className={styles.billingValue}>June 18, 2027</span>
-                </div>
-                <div className={styles.billingItem}>
-                  <span className={styles.billingLabel}>Card Token</span>
-                  <span className={styles.billingValue}>Visa ending 4242</span>
-                </div>
-              </div>
-
               <div className={styles.formGroup} style={{ borderTop: '1px solid var(--color-border-light)', paddingTop: 'var(--space-4)' }}>
                 <label className={styles.formLabel}>Billing Invoice Recipient Email</label>
                 <input 
                   type="email" 
                   name="invoiceEmail"
+                  placeholder="billing@yourdomain.com"
                   className={styles.input} 
                   value={settings.invoiceEmail} 
                   onChange={handleInputChange} 

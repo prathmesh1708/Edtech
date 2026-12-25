@@ -16,25 +16,8 @@ import syllabusService from '../../../../../src/models/services/syllabusService'
 import { BOARDS, STATE_BOARDS, CLASSES } from '../../../../../src/config/constants';
 import styles from './ContentManagement.module.css';
 
-const initialContent = [
-  { id: 'CRS001', title: 'Mathematics - Class 10', type: 'Course', modules: '12', students: '450', status: 'Published' },
-  { id: 'CRS002', title: 'Physics Fundamentals', type: 'Course', modules: '8', students: '320', status: 'Published' },
-  { id: 'CRS003', title: 'English Grammar Basics', type: 'Course', modules: '15', students: '890', status: 'Published' },
-  { id: 'CRS004', title: 'Chemistry Introduction', type: 'Course', modules: '10', students: '210', status: 'Published' },
-  { id: 'CRS005', title: 'History of Ancient India', type: 'Course', modules: '6', students: '180', status: 'Published' },
-  
-  { id: 'DOC001', title: 'Biology Chapter 4 Notes', type: 'Document', modules: '-', students: '-', status: 'Draft' },
-  { id: 'DOC002', title: 'Trigonometry Formula Sheet', type: 'Document', modules: '-', students: '-', status: 'Published' },
-  { id: 'DOC003', title: 'English Literature Study Guide', type: 'Document', modules: '-', students: '-', status: 'Published' },
-  { id: 'DOC004', title: 'Calculus Advanced Lecture Notes', type: 'Document', modules: '-', students: '-', status: 'Draft' },
-  
-  { id: 'VID001', title: 'Chemical Reactions Video Intro', type: 'Video', modules: '-', students: '-', status: 'Published' },
-  { id: 'VID002', title: 'Electrostatics Lecture 1 Video', type: 'Video', modules: '-', students: '-', status: 'Published' },
-  { id: 'VID003', title: 'Periodic Table Video Overview', type: 'Video', modules: '-', students: '-', status: 'Draft' },
-];
-
 const ContentManagement = () => {
-  const [contentList, setContentList] = useState(initialContent);
+  const [contentList, setContentList] = useState([]);
   const [activeTab, setActiveTab] = useState('courses');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -42,21 +25,18 @@ const ContentManagement = () => {
     const loadBackendSyllabus = async () => {
       try {
         const res = await syllabusService.getAllSyllabus();
-        if (res.data && res.data.length > 0) {
+        if (Array.isArray(res.data)) {
           const backendCourses = res.data.map(item => ({
             id: item._id,
             title: `${item.subjectName} (${item.board.toUpperCase()} Class ${item.class})`,
             type: 'Course',
             modules: item.chapters ? String(item.chapters.length) : '0',
-            students: '100+',
+            students: item.studentCount != null ? String(item.studentCount) : '—',
             status: item.status || 'Published',
             isBackend: true,
             rawId: item._id
           }));
-          setContentList(prev => {
-            const staticNonCourses = prev.filter(c => c.type !== 'Course');
-            return [...backendCourses, ...staticNonCourses];
-          });
+          setContentList(backendCourses);
         }
       } catch (err) {
         console.error('Error fetching backend syllabus in ContentManagement:', err);

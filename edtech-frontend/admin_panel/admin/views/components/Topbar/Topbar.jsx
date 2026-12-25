@@ -3,8 +3,12 @@ import { Search, Bell, User, X, Sun, Moon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import { useAuth } from '../../../../../src/models/context/AuthContext';
+import { PORTALS, readToken } from '../../../../../src/models/auth/sessionStore';
 import { useTheme } from '../../../../../src/models/context/ThemeContext';
 import { API_BASE_URL } from '../../../../../src/config/constants';
+
+// Admin-only notification routes require the logged-in admin's token
+const authHeaders = () => ({ Authorization: `Bearer ${readToken(PORTALS.ADMIN)}` });
 import styles from './Topbar.module.css';
 
 const Topbar = () => {
@@ -18,10 +22,10 @@ const Topbar = () => {
   const [profile, setProfile] = useState(() => {
     const saved = localStorage.getItem('admin_profile');
     const defaultData = {
-      name: user?.name || 'Admin User',
-      email: user?.email || 'admin@studywisely.in',
-      phone: user?.phone || '+91 98765 43219',
-      role: user?.role || 'Super Admin'
+      name: user?.name || '',
+      email: user?.email || '',
+      phone: user?.phone || '',
+      role: user?.role || ''
     };
     return saved ? { ...defaultData, ...JSON.parse(saved) } : defaultData;
   });
@@ -34,7 +38,7 @@ const Topbar = () => {
   useEffect(() => {
     const fetchCount = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/notifications/admin`);
+        const res = await fetch(`${API_BASE_URL}/notifications/admin`, { headers: authHeaders() });
         if (res.ok) {
           const logs = await res.json();
           setNotificationCount(logs.length);
@@ -148,8 +152,8 @@ const Topbar = () => {
             {profile.name ? getInitials(profile.name) : <User size={20} />}
           </div>
           <div className={styles.profileInfo}>
-            <span className={styles.name}>{profile.name}</span>
-            <span className={styles.role}>{profile.role}</span>
+            <span className={styles.name}>{profile.name || 'Admin'}</span>
+            <span className={styles.role}>{profile.role || 'Administrator'}</span>
           </div>
         </div>
       </div>
@@ -173,7 +177,7 @@ const Topbar = () => {
                     name="name" 
                     required 
                     className={styles.formInput}
-                    value={tempProfile.name}
+                    value={tempProfile.name || ''}
                     onChange={handleInputChange}
                   />
                 </div>
@@ -185,7 +189,7 @@ const Topbar = () => {
                     name="email" 
                     required 
                     className={styles.formInput}
-                    value={tempProfile.email}
+                    value={tempProfile.email || ''}
                     onChange={handleInputChange}
                   />
                 </div>
@@ -197,24 +201,11 @@ const Topbar = () => {
                     name="phone" 
                     required 
                     className={styles.formInput}
-                    value={tempProfile.phone}
+                    value={tempProfile.phone || ''}
                     onChange={handleInputChange}
                   />
                 </div>
 
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Admin Privilege Role</label>
-                  <select 
-                    name="role"
-                    className={styles.formSelect}
-                    value={tempProfile.role}
-                    onChange={handleInputChange}
-                  >
-                    <option value="Super Admin">Super Admin</option>
-                    <option value="Moderator">Moderator</option>
-                    <option value="Content Creator">Content Creator</option>
-                  </select>
-                </div>
               </div>
 
               <div className={styles.modalFooter}>

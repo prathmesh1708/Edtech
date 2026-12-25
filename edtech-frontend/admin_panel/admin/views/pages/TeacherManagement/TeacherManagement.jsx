@@ -14,18 +14,13 @@ import {
   Calendar
 } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
+import { SUBJECTS } from '../../../../../src/config/constants';
 import styles from './TeacherManagement.module.css';
 
-const initialTeachers = [
-  { id: 'TCH001', name: 'Dr. Ananya Sen', email: 'ananya.sen@studywisely.com', phone: '+91 98765 43210', subject: 'Mathematics', classes: 'Class 10, Class 12', joined: '2025-01-15', status: 'Active' },
-  { id: 'TCH002', name: 'Prof. Vikram Malhotra', email: 'v.malhotra@studywisely.com', phone: '+91 98765 43211', subject: 'Physics', classes: 'Class 11, Class 12', joined: '2025-03-12', status: 'Active' },
-  { id: 'TCH003', name: 'Sanya Mirza', email: 'sanya.mirza@studywisely.com', phone: '+91 98765 43212', subject: 'Chemistry', classes: 'Class 9, Class 10', joined: '2025-05-05', status: 'Active' },
-  { id: 'TCH004', name: 'Rajesh Khanna', email: 'rajesh.khanna@studywisely.com', phone: '+91 98765 43213', subject: 'English', classes: 'Class 8, Class 9, Class 10', joined: '2025-07-19', status: 'Inactive' },
-  { id: 'TCH005', name: 'Pooja Hegde', email: 'pooja.hegde@studywisely.com', phone: '+91 98765 43214', subject: 'Biology', classes: 'Class 11, Class 12', joined: '2025-09-22', status: 'Active' },
-];
+const SUBJECT_NAMES = SUBJECTS.map(s => s.name);
 
 const TeacherManagement = () => {
-  const [teachers, setTeachers] = useState(initialTeachers);
+  const [teachers, setTeachers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('All');
   const [selectedStatus, setSelectedStatus] = useState('All');
@@ -41,7 +36,7 @@ const TeacherManagement = () => {
     name: '',
     email: '',
     phone: '',
-    subject: 'Mathematics',
+    subject: '',
     classes: '',
     joined: new Date().toISOString().split('T')[0],
     status: 'Active'
@@ -55,7 +50,7 @@ const TeacherManagement = () => {
       name: '',
       email: '',
       phone: '',
-      subject: 'Mathematics',
+      subject: '',
       classes: '',
       joined: new Date().toISOString().split('T')[0],
       status: 'Active'
@@ -89,7 +84,7 @@ const TeacherManagement = () => {
       teacher.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       teacher.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
       teacher.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      teacher.subject.toLowerCase().includes(searchTerm.toLowerCase());
+      (teacher.subject || '').toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesSubject = selectedSubject === 'All' || teacher.subject === selectedSubject;
     const matchesStatus = selectedStatus === 'All' || teacher.status === selectedStatus;
@@ -101,7 +96,7 @@ const TeacherManagement = () => {
   const totalCount = teachers.length;
   const activeCount = teachers.filter(t => t.status === 'Active').length;
   const inactiveCount = totalCount - activeCount;
-  const uniqueSubjects = [...new Set(teachers.map(t => t.subject))].length;
+  const uniqueSubjects = [...new Set(teachers.map(t => t.subject).filter(Boolean))].length;
 
   // Handlers
   const handleInputChange = (e) => {
@@ -114,12 +109,15 @@ const TeacherManagement = () => {
 
   const handleAddSubmit = (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.phone || !formData.classes) {
+    if (!formData.name || !formData.email || !formData.phone || !formData.subject || !formData.classes) {
       toast.error('Please fill in all required fields.', 'Validation Error');
       return;
     }
 
-    const nextIdNum = Math.max(...teachers.map(t => parseInt(t.id.replace('TCH', '')))) + 1;
+    const existingIds = teachers
+      .map(t => parseInt(String(t.id).replace('TCH', ''), 10))
+      .filter(n => Number.isFinite(n));
+    const nextIdNum = (existingIds.length > 0 ? Math.max(...existingIds) : 0) + 1;
     const formattedId = `TCH${String(nextIdNum).padStart(3, '0')}`;
 
     const newTeacher = {
@@ -149,7 +147,7 @@ const TeacherManagement = () => {
 
   const handleEditSubmit = (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.phone || !formData.classes) {
+    if (!formData.name || !formData.email || !formData.phone || !formData.subject || !formData.classes) {
       toast.error('Please fill in all required fields.', 'Validation Error');
       return;
     }
@@ -254,11 +252,9 @@ const TeacherManagement = () => {
               onChange={(e) => setSelectedSubject(e.target.value)}
             >
               <option value="All">All Subjects</option>
-              <option value="Mathematics">Mathematics</option>
-              <option value="Physics">Physics</option>
-              <option value="Chemistry">Chemistry</option>
-              <option value="Biology">Biology</option>
-              <option value="English">English</option>
+              {SUBJECT_NAMES.map(name => (
+                <option key={name} value={name}>{name}</option>
+              ))}
             </select>
 
             <select 
@@ -415,11 +411,10 @@ const TeacherManagement = () => {
                       value={formData.subject}
                       onChange={handleInputChange}
                     >
-                      <option value="Mathematics">Mathematics</option>
-                      <option value="Physics">Physics</option>
-                      <option value="Chemistry">Chemistry</option>
-                      <option value="Biology">Biology</option>
-                      <option value="English">English</option>
+                      <option value="">Select subject</option>
+                      {SUBJECT_NAMES.map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -535,11 +530,10 @@ const TeacherManagement = () => {
                       value={formData.subject}
                       onChange={handleInputChange}
                     >
-                      <option value="Mathematics">Mathematics</option>
-                      <option value="Physics">Physics</option>
-                      <option value="Chemistry">Chemistry</option>
-                      <option value="Biology">Biology</option>
-                      <option value="English">English</option>
+                      <option value="">Select subject</option>
+                      {SUBJECT_NAMES.map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
                     </select>
                   </div>
 

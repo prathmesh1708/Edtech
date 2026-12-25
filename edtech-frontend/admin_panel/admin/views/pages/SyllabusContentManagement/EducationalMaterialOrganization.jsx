@@ -5,11 +5,12 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import syllabusManagementService from '../../../../../src/models/services/syllabusManagementService';
-import { STATE_BOARDS } from '../../../../../src/config/constants';
+import { useManagedBoards, BoardSelectOptions } from '../../../../../src/views/components/common/BoardManagerBar';
 import styles from './SyllabusContentManagement.module.css';
 
 const EducationalMaterialOrganization = () => {
   const toast = useToast();
+  const { boards: managedBoards } = useManagedBoards();
   const [materials, setMaterials] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -29,8 +30,8 @@ const EducationalMaterialOrganization = () => {
     fileUrl: '',
     fileSize: '2.5 MB',
     description: '',
-    board: 'CBSE',
-    classId: 'Class 10',
+    board: '',
+    classId: '',
     subject: 'Mathematics',
     chapter: 'Chapter 1: Real Numbers',
     tagsStr: 'NCERT, Exam Prep',
@@ -64,8 +65,8 @@ const EducationalMaterialOrganization = () => {
       fileUrl: '',
       fileSize: '2.5 MB',
       description: '',
-      board: 'CBSE',
-      classId: 'Class 10',
+      board: '',
+      classId: '',
       subject: 'Mathematics',
       chapter: 'Chapter 1: Real Numbers',
       tagsStr: 'NCERT, Solutions',
@@ -85,8 +86,8 @@ const EducationalMaterialOrganization = () => {
       fileUrl: item.fileUrl || '',
       fileSize: item.fileSize || '2.5 MB',
       description: item.description || '',
-      board: item.board || 'CBSE',
-      classId: item.classId || 'Class 10',
+      board: item.board || '',
+      classId: item.classId || '',
       subject: item.subject || 'Mathematics',
       chapter: item.chapter || 'Chapter 1: Real Numbers',
       tagsStr: (item.tags || []).join(', '),
@@ -398,24 +399,16 @@ const EducationalMaterialOrganization = () => {
                         value={formData.board}
                         onChange={(e) => setFormData({ ...formData, board: e.target.value })}
                       >
-                        <optgroup label="State Boards">
-                          {STATE_BOARDS.map(sb => (
-                            <option key={sb.id} value={sb.name}>{sb.name} ({sb.state})</option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="National & International">
-                          <option value="CBSE">CBSE</option>
-                          <option value="ICSE">ICSE</option>
-                          <option value="IB">IB</option>
-                          <option value="Cambridge">Cambridge</option>
-                        </optgroup>
+                        <option value="">Select board</option>
+                        <BoardSelectOptions boards={managedBoards} valueMode="name" legacyValue={formData.board} />
                       </select>
                       <select 
                         className={styles.formSelect}
                         value={formData.classId}
                         onChange={(e) => setFormData({ ...formData, classId: e.target.value })}
                       >
-                        {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
+                        <option value="">Select class</option>
+                      {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
                           <option key={cls} value={cls}>{cls}</option>
                         ))}
                       </select>
@@ -455,19 +448,6 @@ const EducationalMaterialOrganization = () => {
                       onChange={(e) => setFormData({ ...formData, tagsStr: e.target.value })}
                       placeholder="NCERT, Solutions, Exam Prep"
                     />
-                  </div>
-
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>Visibility</label>
-                    <select 
-                      className={styles.formSelect}
-                      value={formData.visibility}
-                      onChange={(e) => setFormData({ ...formData, visibility: e.target.value })}
-                    >
-                      <option value="Public">Public</option>
-                      <option value="Student Only">Student Only</option>
-                      <option value="Private">Private</option>
-                    </select>
                   </div>
                 </div>
 
