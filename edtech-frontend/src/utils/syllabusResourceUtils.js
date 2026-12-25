@@ -19,6 +19,7 @@ import { normalizeType, isSafeUrl, resolveUploadUrl } from './resourceUtils.js';
 export const DOWNLOADABLE_MATERIAL_TYPES = [
   'PDF Notes',
   'Documents',
+  'Assignments',
   'Worksheets',
   'Sample Papers',
   'Previous Year Papers',

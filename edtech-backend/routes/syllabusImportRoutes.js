@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'node:crypto';
 import { adminOnly } from '../middleware/authMiddleware.js';
+import { refuseUnreachableUpload } from '../middleware/uploadGuard.js';
 import { pdfOnlyUpload, publicUrl, UPLOAD_DIR } from './uploadRoutes.js';
 import { detectStructure, readChapterTitle, PdfReadError } from '../services/pdfStructureService.js';
 import { classifyImport, applyImport } from '../utils/syllabusImportMerge.js';
@@ -70,7 +71,7 @@ export function createSyllabusImportRouter({ detect = detectStructure, readTitle
   const router = express.Router();
 
   // POST /api/syllabus-import/analyze — multipart field `file` (PDF)
-  router.post('/analyze', ...adminOnly, (req, res) => {
+  router.post('/analyze', ...adminOnly, refuseUnreachableUpload, (req, res) => {
     pdfOnlyUpload.single('file')(req, res, async (err) => {
       if (err) {
         const tooBig = err.code === 'LIMIT_FILE_SIZE';
@@ -121,7 +122,7 @@ export function createSyllabusImportRouter({ detect = detectStructure, readTitle
    * `ordinal` is always 0 in the import key: each file has its own hash, so two
    * files can never collide on the key even when their titles match.
    */
-  router.post('/analyze-file', ...adminOnly, (req, res) => {
+  router.post('/analyze-file', ...adminOnly, refuseUnreachableUpload, (req, res) => {
     pdfOnlyUpload.single('file')(req, res, async (err) => {
       if (err) {
         const tooBig = err.code === 'LIMIT_FILE_SIZE';

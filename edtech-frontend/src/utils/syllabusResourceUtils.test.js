@@ -111,3 +111,7 @@ test('downloadable material types include plain PDF and document uploads', () =>
   assert.ok(DOWNLOADABLE_MATERIAL_TYPES.includes('Documents'));
   assert.ok(DOWNLOADABLE_MATERIAL_TYPES.includes('Worksheets'));
 });
+
+test('assignments stay reachable in the downloads tab', () => {
+  assert.ok(DOWNLOADABLE_MATERIAL_TYPES.includes('Assignments'));
+});

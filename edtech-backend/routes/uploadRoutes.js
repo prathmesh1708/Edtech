@@ -3,7 +3,9 @@ import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import { adminOnly } from '../middleware/authMiddleware.js';
+import { refuseUnreachableUpload } from '../middleware/uploadGuard.js';
 
 const router = express.Router();
 
@@ -13,8 +15,11 @@ const router = express.Router();
  * Files land in <backend>/uploads and are served read-only by server.js at
  * /api/uploads/<name> (and the older /uploads/<name>). Names are randomised, so an upload can never overwrite an
  * earlier one or escape the folder through a crafted filename.
+ *
+ * Resolved from this file, not process.cwd(): starting Node from another folder would
+ * otherwise switch to a different, empty uploads folder and 404 every earlier file.
  */
-export const UPLOAD_DIR = path.join(process.cwd(), 'uploads');
+export const UPLOAD_DIR = fileURLToPath(new URL('../uploads', import.meta.url));
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const ALLOWED = {
@@ -96,7 +101,7 @@ export const serveUploads = express.static(UPLOAD_DIR, {
 });
 
 // POST /api/uploads — multipart field `file`, optional field `kind` ('pdf' | 'video')
-router.post('/', ...adminOnly, (req, res) => {
+router.post('/', ...adminOnly, refuseUnreachableUpload, (req, res) => {
   upload.single('file')(req, res, (err) => {
     if (err) {
       const tooBig = err.code === 'LIMIT_FILE_SIZE';

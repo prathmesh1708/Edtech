@@ -96,7 +96,7 @@ const Notes = () => {
   const dropdownRef = useRef(null);
 
   const [primaryTab, setPrimaryTab] = useState('materials');
-  const [subTab, setSubTab] = useState('chapters');
+  const [subTab, setSubTab] = useState('downloads');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedChapters, setExpandedChapters] = useState({});
   const [playingVideo, setPlayingVideo] = useState(null);
@@ -614,13 +614,6 @@ const Notes = () => {
           <div className={styles.subTabsControls}>
             <div className={styles.subTabs}>
               <button 
-                className={`${styles.subTabBtn} ${subTab === 'chapters' ? styles.subTabBtnActive : ''}`}
-                onClick={() => setSubTab('chapters')}
-              >
-                <BookOpen size={14} />
-                <span>Chapter & Topic Notes</span>
-              </button>
-              <button 
                 className={`${styles.subTabBtn} ${subTab === 'videos' ? styles.subTabBtnActive : ''}`}
                 onClick={() => setSubTab('videos')}
               >
@@ -646,7 +639,7 @@ const Notes = () => {
             </div>
           </div>
 
-          {/* SECTION A: CHAPTER & TOPIC NOTES */}
+          {/* SECTION A: CHAPTER & TOPIC NOTES (hidden: its tab button was removed, so nothing opens it) */}
           {subTab === 'chapters' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
               {isLoadingMaterials ? (
