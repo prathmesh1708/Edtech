@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
-import { Search, Plus, Edit2, Trash2, X, BookOpen, CheckCircle, Archive, Globe } from 'lucide-react';
+import { useLocation, useSearchParams, Link } from 'react-router-dom';
+import { Search, Plus, Edit2, Trash2, X, BookOpen, CheckCircle, Archive, Globe, ArrowRight } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import { ROUTES } from '../../../../../src/config/routes';
 import syllabusManagementService from '../../../../../src/models/services/syllabusManagementService';
+import { ACADEMIC_SESSIONS } from '../../../../../src/config/constants';
+import { useManagedBoards, BoardDropdownManager } from '../../../../../src/views/components/common/BoardManagerBar';
 import styles from './SyllabusContentManagement.module.css';
 
 import SyllabusManagement from '../../../../../src/views/pages/admin/SyllabusManagement/SyllabusManagement';
@@ -25,6 +27,8 @@ const GlobalSyllabusManagement = () => {
   }, [location.pathname, searchParams]);
 
   const [syllabuses, setSyllabuses] = useState([]);
+  const { boards: managedBoards, refreshBoards } = useManagedBoards();
+  const [selectedBoardVal, setSelectedBoardVal] = useState('cbse');
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All');
@@ -36,7 +40,7 @@ const GlobalSyllabusManagement = () => {
 
   const [formData, setFormData] = useState({
     name: '',
-    academicYear: '2025-2026',
+    academicYear: ACADEMIC_SESSIONS[1],
     description: '',
     status: 'Published',
     effectiveDate: new Date().toISOString().split('T')[0]
@@ -62,7 +66,7 @@ const GlobalSyllabusManagement = () => {
     setCurrentItem(null);
     setFormData({
       name: '',
-      academicYear: '2025-2026',
+      academicYear: ACADEMIC_SESSIONS[1],
       description: '',
       status: 'Published',
       effectiveDate: new Date().toISOString().split('T')[0]
@@ -74,7 +78,7 @@ const GlobalSyllabusManagement = () => {
     setCurrentItem(item);
     setFormData({
       name: item.name,
-      academicYear: item.academicYear || '2025-2026',
+      academicYear: item.academicYear || '',
       description: item.description || '',
       status: item.status || 'Published',
       effectiveDate: item.effectiveDate ? item.effectiveDate.split('T')[0] : new Date().toISOString().split('T')[0]
@@ -220,6 +224,56 @@ const GlobalSyllabusManagement = () => {
         </div>
       </div>
 
+      <div
+        style={{
+          background: 'var(--color-surface)',
+          border: '1px solid var(--color-border-light)',
+          borderRadius: 'var(--radius-xl)',
+          padding: '16px 20px',
+          marginBottom: 'var(--space-5)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-end',
+          flexWrap: 'wrap',
+          gap: '16px',
+          boxShadow: 'var(--shadow-sm)',
+        }}
+      >
+        <BoardDropdownManager
+          label={`Education Boards (${managedBoards.length} configured)`}
+          boards={managedBoards}
+          value={selectedBoardVal}
+          onChange={(val) => setSelectedBoardVal(val)}
+          onBoardsChanged={refreshBoards}
+          selectStyle={{
+            padding: '8px 14px',
+            borderRadius: '8px',
+            border: '1.5px solid var(--color-border)',
+            background: 'var(--color-surface)',
+            fontSize: '13.5px',
+            fontWeight: 600,
+            minWidth: '240px',
+          }}
+        />
+        <Link
+          to={ROUTES.ADMIN_SYLLABUS_SUBJECTS}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            fontSize: '13px',
+            fontWeight: 600,
+            color: '#1A73E8',
+            textDecoration: 'none',
+            padding: '8px 12px',
+            borderRadius: '8px',
+            background: 'rgba(26, 115, 232, 0.08)',
+          }}
+        >
+          Open Subject Management <ArrowRight size={14} />
+        </Link>
+      </div>
+
       <div className={styles.card}>
         <div className={styles.cardHeader}>
           <div className={styles.searchContainer}>
@@ -268,7 +322,7 @@ const GlobalSyllabusManagement = () => {
                 filteredItems.map(item => (
                   <tr key={item._id}>
                     <td className={styles.cellName}>{item.name}</td>
-                    <td><span className={styles.versionTag}>{item.academicYear}</span></td>
+                    <td><span className={styles.versionTag}>{item.academicYear || '—'}</span></td>
                     <td>{item.description || 'N/A'}</td>
                     <td>{item.effectiveDate ? new Date(item.effectiveDate).toLocaleDateString() : 'N/A'}</td>
                     <td>
@@ -317,7 +371,7 @@ const GlobalSyllabusManagement = () => {
                     className={styles.formInput}
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="e.g. CBSE Master Syllabus 2025-2026"
+                    placeholder="e.g. Master Syllabus"
                   />
                 </div>
 
@@ -329,9 +383,9 @@ const GlobalSyllabusManagement = () => {
                       value={formData.academicYear}
                       onChange={(e) => setFormData({ ...formData, academicYear: e.target.value })}
                     >
-                      <option value="2025-2026">2025-2026</option>
-                      <option value="2024-2025">2024-2025</option>
-                      <option value="2023-2024">2023-2024</option>
+                      {ACADEMIC_SESSIONS.map(session => (
+                        <option key={session} value={session}>{session}</option>
+                      ))}
                     </select>
                   </div>
 

@@ -27,6 +27,12 @@ export const CLASSES = [
   { id: 12, name: 'Class 12', label: '12th' },
 ];
 
+// Academic sessions, derived from the current date so the list never goes stale.
+export const ACADEMIC_SESSIONS = (() => {
+  const year = new Date().getFullYear();
+  return [1, 0, -1, -2].map((offset) => `${year + offset}-${year + offset + 1}`);
+})();
+
 // Education Boards
 export const BOARDS = [
   { id: 'cbse', name: 'CBSE', fullName: 'Central Board of Secondary Education', type: 'national' },
@@ -96,6 +102,8 @@ export const SUBJECTS = [
   { id: 'economics', name: 'Economics', icon: 'TrendingUp', color: '#14B8A6' },
 ];
 
+import { ROUTES } from './routes';
+
 // Features for marketing pages
 export const FEATURES = [
   {
@@ -105,6 +113,7 @@ export const FEATURES = [
     icon: 'BotMessageSquare',
     color: '#7C5CFC',
     gradient: 'linear-gradient(135deg, #7C5CFC 0%, #4F6EF7 100%)',
+    path: ROUTES.AI_CHAT,
   },
   {
     id: 'pdf-study',
@@ -112,6 +121,7 @@ export const FEATURES = [
     description: 'Chat with books and study materials interactively.',
     icon: 'FileText',
     color: '#EF4444',
+    path: ROUTES.STUDY_MATERIALS,
   },
   {
     id: 'resources',
@@ -119,6 +129,7 @@ export const FEATURES = [
     description: 'Find best study materials and learning resources.',
     icon: 'Zap',
     color: '#4F6EF7',
+    path: ROUTES.STUDY_MATERIALS,
   },
   {
     id: 'audio-notes',
@@ -126,6 +137,7 @@ export const FEATURES = [
     description: 'Record & Summarize lectures and study sessions.',
     icon: 'Mic',
     color: '#F59E0B',
+    path: ROUTES.NOTES,
   },
   {
     id: 'smart-notes',
@@ -133,6 +145,7 @@ export const FEATURES = [
     description: 'Organize thoughts with intelligent note-taking.',
     icon: 'StickyNote',
     color: '#22C55E',
+    path: ROUTES.NOTES,
   },
   {
     id: 'focus-mode',
@@ -140,6 +153,7 @@ export const FEATURES = [
     description: 'AI doubt solver and more for distraction-free study.',
     icon: 'Target',
     color: '#3B82F6',
+    path: ROUTES.AI_PRACTICE,
   },
 ];
 

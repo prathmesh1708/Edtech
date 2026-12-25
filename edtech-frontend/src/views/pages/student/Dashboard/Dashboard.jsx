@@ -2,8 +2,8 @@ import React from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Bot, FileText, Zap, Mic, StickyNote, ArrowRight, Play, BookOpen } from 'lucide-react';
 import { ROUTES } from '../../../../config/routes';
-import { SUBJECTS } from '../../../../config/constants';
 import { useAuth } from '../../../../models/context/AuthContext';
+import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 import Card, { FeatureCard } from '../../../components/common/Card/Card';
 import Badge from '../../../components/common/Badge/Badge';
 import Button from '../../../components/common/Button/Button';
@@ -62,9 +62,10 @@ const s = {
 
 const Dashboard = () => {
   const { user } = useAuth();
+  const { subjects } = useSyllabusState();
   const navigate = useNavigate();
 
-  const currentUser = user || { name: 'John Doe', classId: '10' };
+  const currentUser = user || { name: 'Student', classId: '' };
 
   return (
     <div>
@@ -115,22 +116,30 @@ const Dashboard = () => {
           </Link>
         </h3>
         
-        <div style={s.subjectsGrid} className="responsive-grid-5">
-          {SUBJECTS.slice(0, 5).map((subj) => (
-            <div
-              key={subj.id}
-              style={s.subjectCard}
-              className="subject-card-hover"
-              onClick={() => navigate(ROUTES.MY_SYLLABUS)}
-            >
-              <div style={{ width: '44px', height: '44px', borderRadius: 'var(--radius-lg)', background: `${subj.color}14`, color: subj.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <BookOpen size={20} />
+        {subjects.length > 0 ? (
+          <div style={s.subjectsGrid} className="responsive-grid-5">
+            {subjects.slice(0, 5).map((subj) => (
+              <div
+                key={subj.id}
+                style={s.subjectCard}
+                className="subject-card-hover"
+                onClick={() => navigate(ROUTES.MY_SYLLABUS)}
+              >
+                <div style={{ width: '44px', height: '44px', borderRadius: 'var(--radius-lg)', background: `${subj.color || '#4F6EF7'}14`, color: subj.color || '#4F6EF7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <BookOpen size={20} />
+                </div>
+                <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: '600', color: 'var(--color-text-primary)' }}>{subj.name}</h4>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>
+                  {subj.chapterCount || 0} {subj.chapterCount === 1 ? 'Chapter' : 'Chapters'}
+                </span>
               </div>
-              <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: '600', color: 'var(--color-text-primary)' }}>{subj.name}</h4>
-              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>10 Chapters</span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div style={{ padding: 'var(--space-6)', background: 'var(--color-surface)', borderRadius: 'var(--radius-xl)', border: '1px solid var(--color-border-light)', color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>
+            No subjects configured for your class yet.
+          </div>
+        )}
       </div>
     </div>
   );

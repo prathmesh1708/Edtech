@@ -1,5 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { unregisterPushToken } from '../../utils/pushNotifications';
+import { isAdminRole } from '../auth/portalAccess';
+import {
+  portalForPath,
+  portalForRole,
+  readSession,
+  writeSession,
+  writeUser,
+  clearSession,
+  migrateLegacySession,
+} from '../auth/sessionStore';
 
 const AuthContext = createContext(null);
 
@@ -9,71 +20,68 @@ export const useAuth = () => {
   return context;
 };
 
+// A session saved before the admin and student slots were split still sits under
+// the old shared keys. Move it into the slot its role belongs to once, at import,
+// so the first read below already sees it and nobody is signed out by the change.
+migrateLegacySession();
+
+const EMPTY_SESSION = { token: null, user: null };
+
 export const AuthProvider = ({ children }) => {
-  const [token, setToken] = useState(() => localStorage.getItem('sw_token') || null);
-  const [user, setUser] = useState(() => {
-    const storedUser = localStorage.getItem('sw_user');
-    if (storedUser) {
-      try {
-        return JSON.parse(storedUser);
-      } catch (e) {
-        return null;
-      }
-    }
-    return null;
-  });
+  // Admin and student sessions live in separate slots (see sessionStore.js), so
+  // which one this provider speaks for depends on the portal being viewed. The
+  // provider is mounted once, above both, and re-reads when you cross between.
+  const { pathname } = useLocation();
+  const portal = portalForPath(pathname);
+
+  const [session, setSession] = useState(() => readSession(portal));
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    // Validate session if needed
-    if (token && !user) {
-      const storedUser = localStorage.getItem('sw_user');
-      if (storedUser) {
-        try {
-          setUser(JSON.parse(storedUser));
-        } catch (e) {
-          localStorage.removeItem('sw_token');
-          localStorage.removeItem('sw_user');
-          setUser(null);
-          setToken(null);
-        }
-      }
-    }
+    setSession(readSession(portal));
     setLoading(false);
-  }, [token, user]);
+  }, [portal]);
 
-  const login = (userData, authToken) => {
-    setUser(userData);
-    setToken(authToken);
-    localStorage.setItem('sw_token', authToken);
-    localStorage.setItem('sw_user', JSON.stringify(userData));
-  };
+  const { token, user } = session;
 
-  const logout = () => {
-    unregisterPushToken(); // fire-and-forget; needs the token still in localStorage
-    setUser(null);
-    setToken(null);
-    localStorage.removeItem('sw_token');
-    localStorage.removeItem('sw_user');
-  };
+  // Writes follow the signed-in account's own role, so an admin who used the
+  // student form still lands in the admin slot instead of the student's.
+  const activePortal = user ? portalForRole(user.role) : portal;
 
-  const updateProfile = (updates) => {
-    const updated = { ...user, ...updates };
-    setUser(updated);
-    localStorage.setItem('sw_user', JSON.stringify(updated));
-  };
+  const value = useMemo(() => {
+    const login = (userData, authToken) => {
+      writeSession(portalForRole(userData?.role), userData, authToken);
+      setSession({ token: authToken, user: userData });
+    };
 
-  const isAuthenticated = !!token && !!user;
-  const isAdmin = user?.role === 'admin';
+    const logout = () => {
+      // Fire-and-forget, and given the token explicitly: it is gone from storage
+      // by the time the request is built.
+      unregisterPushToken(token);
+      clearSession(activePortal);
+      setSession({ ...EMPTY_SESSION });
+    };
 
-  return (
-    <AuthContext.Provider value={{
-      user, token, loading, isAuthenticated, isAdmin,
-      login, logout, updateProfile,
-    }}>
-      {children}
-    </AuthContext.Provider>
-  );
+    const updateProfile = (updates) => {
+      const updated = { ...user, ...updates };
+      writeUser(activePortal, updated);
+      setSession((prev) => ({ ...prev, user: updated }));
+    };
+
+    return {
+      user,
+      token,
+      loading,
+      portal,
+      isAuthenticated: !!token && !!user,
+      isAdmin: !!user && isAdminRole(user.role),
+      login,
+      logout,
+      updateProfile,
+    };
+  }, [user, token, loading, portal, activePortal]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export default AuthProvider;

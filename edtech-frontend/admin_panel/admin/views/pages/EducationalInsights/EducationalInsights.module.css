@@ -578,3 +578,16 @@
 .supportBtn:hover {
   opacity: 0.9;
 }
+
+.skeletonValue {
+  height: 34px;
+  width: 60%;
+  border-radius: 8px;
+  background: var(--color-border-light, #eef1f5);
+  animation: insights-skeleton 1.4s ease-in-out infinite;
+}
+
+@keyframes insights-skeleton {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}

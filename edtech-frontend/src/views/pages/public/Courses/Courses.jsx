@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Search, 
@@ -6,25 +6,46 @@ import {
   CheckCircle2, 
   ArrowRight, 
   X, 
-  BookOpen, 
   Layers, 
-  Sparkles,
   ChevronDown 
 } from 'lucide-react';
 import * as Icons from 'lucide-react';
-import { SUBJECTS, BOARDS, STATE_BOARDS, CLASSES, resolveBoardInfo } from '../../../../config/constants';
+import { BOARDS, STATE_BOARDS, CLASSES } from '../../../../config/constants';
+import syllabusService from '../../../../models/services/syllabusService';
 import { ROUTES, generateRoute } from '../../../../config/routes';
 import Badge from '../../../components/common/Badge/Badge';
 import DikshaFeaturedSection from '../../../components/diksha/DikshaFeaturedSection/DikshaFeaturedSection';
 import useScrollAnimation from '../../../../hooks/useScrollAnimation';
 import styles from './Courses.module.css';
 
+// Presentation-only fallback: maps a subject name to a lucide icon. The subject
+// list itself comes from the backend.
+const ICON_BY_KEYWORD = [
+  [/math|ganit/i, 'Calculator'],
+  [/physic/i, 'Atom'],
+  [/chem/i, 'TestTubes'],
+  [/bio/i, 'Dna'],
+  [/comput|informatic/i, 'Monitor'],
+  [/econom|commerce|account/i, 'TrendingUp'],
+  [/social|history|geograph|civic|samajik/i, 'Globe'],
+  [/hindi|sanskrit|language|english|literature/i, 'Languages'],
+  [/science|vigyan/i, 'FlaskConical'],
+];
+
+const iconForSubject = (name = '') => {
+  const hit = ICON_BY_KEYWORD.find(([re]) => re.test(name));
+  return Icons[hit?.[1]] || Icons.BookOpen;
+};
+
 const Courses = () => {
-  const [activeBoard, setActiveBoard] = useState('all');
+  const [activeBoard, setActiveBoard] = useState('cbse'); // Default CBSE
   const [selectedStateBoard, setSelectedStateBoard] = useState('state-mp'); // Default MP Board
   const [stateSearchTerm, setStateSearchTerm] = useState('');
-  const [activeClass, setActiveClass] = useState('all');
+  const [activeClass, setActiveClass] = useState('1'); // Default Class 1
   const [isStateDrawerOpen, setIsStateDrawerOpen] = useState(false);
+  const [subjects, setSubjects] = useState([]);
+  const [subjectsLoading, setSubjectsLoading] = useState(true);
+  const [subjectsError, setSubjectsError] = useState(null);
   const gridRef = useScrollAnimation('stagger');
 
   const isStateBoardActive = activeBoard === 'state';
@@ -37,6 +58,44 @@ const Courses = () => {
   );
 
   const activeStateObj = STATE_BOARDS.find((sb) => sb.id === selectedStateBoard) || STATE_BOARDS[1]; // MP Board fallback
+
+  // The API stores board as a display name ('CBSE', 'MP Board') and class as 'Class 10'.
+  const activeBoardName = isStateBoardActive
+    ? activeStateObj.name
+    : BOARDS.find((b) => b.id === activeBoard)?.name || '';
+
+  // Subjects come from /api/syllabus, which merges the admin Syllabus and Subject
+  // collections and normalizes every board/class spelling ('cbse', 'state-tn', 'MP Board',
+  // 'Class 10', '10'). Filtering happens server-side so the page cannot drift from it.
+  const boardParam = activeBoard === 'all' ? '' : isStateBoardActive ? selectedStateBoard : activeBoard;
+
+  useEffect(() => {
+    let cancelled = false;
+    setSubjectsLoading(true);
+    setSubjectsError(null);
+
+    syllabusService
+      .getAllSyllabus({
+        ...(boardParam ? { board: boardParam } : {}),
+        ...(activeClass === 'all' ? {} : { class: activeClass }),
+        status: 'Published',
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.data) ? res.data : res?.data?.data || [];
+        setSubjects(list);
+      })
+      .catch(() => {
+        if (!cancelled) setSubjectsError('Could not load subjects. Please try again.');
+      })
+      .finally(() => {
+        if (!cancelled) setSubjectsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [boardParam, activeClass]);
 
   const handleBoardClick = (boardId) => {
     if (boardId === 'state') {
@@ -164,13 +223,6 @@ const Courses = () => {
 
           {/* Class Quick-Filter Pills */}
           <div className={styles.classFiltersRow}>
-            <button
-              type="button"
-              className={`${styles.classBtn} ${activeClass === 'all' ? styles.classBtnActive : ''}`}
-              onClick={() => setActiveClass('all')}
-            >
-              All Classes
-            </button>
             {CLASSES.map((cls) => (
               <button
                 key={cls.id}
@@ -185,57 +237,68 @@ const Courses = () => {
         </div>
 
         {/* Subjects Grid */}
-        <div className={styles.grid} ref={gridRef}>
-          {SUBJECTS.map((subject) => {
-            const Icon = Icons[subject.icon] || Icons.BookOpen;
+        {subjectsLoading ? (
+          <div className={styles.noStatesFound}>Loading subjects…</div>
+        ) : subjectsError ? (
+          <div className={styles.noStatesFound}>{subjectsError}</div>
+        ) : subjects.length === 0 ? (
+          <div className={styles.noStatesFound}>
+            No subjects published yet for {activeBoardName || 'the selected board'}
+            {activeClass === 'all' ? '' : `, Class ${activeClass}`}.
+          </div>
+        ) : (
+          <div className={styles.grid} ref={gridRef}>
+            {subjects.map((subject) => {
+              const Icon = Icons[subject.icon] || iconForSubject(subject.subjectName);
+              const color = subject.color || 'var(--color-primary)';
 
-            return (
-              <Link
-                key={subject.id}
-                to={generateRoute(ROUTES.COURSE_DETAIL, { courseId: subject.id })}
-                style={{ textDecoration: 'none' }}
-              >
-                <div className={styles.card}>
-                  <div className={styles.cardTop}>
-                    <div
-                      className={styles.icon}
-                      style={{ background: `${subject.color}14`, color: subject.color }}
-                    >
-                      <Icon size={24} />
+              return (
+                <Link
+                  key={subject._id}
+                  to={generateRoute(ROUTES.COURSE_DETAIL, { courseId: subject._id })}
+                  style={{ textDecoration: 'none' }}
+                >
+                  <div className={styles.card}>
+                    <div className={styles.cardTop}>
+                      <div className={styles.icon} style={{ background: `${color}14`, color }}>
+                        <Icon size={24} />
+                      </div>
+                      <Badge variant="primary" size="sm">
+                        {isStateBoardActive ? activeStateObj.code : activeBoardName || subject.board}
+                      </Badge>
                     </div>
-                    <Badge variant="primary" size="sm">
-                      {isStateBoardActive
-                        ? activeStateObj.code
-                        : activeBoard === 'all'
-                        ? 'All Boards'
-                        : activeBoard.toUpperCase()}
-                    </Badge>
-                  </div>
 
-                  <div className={styles.cardBody}>
-                    <h3 className={styles.cardTitle}>{subject.name}</h3>
-                    <div className={styles.cardMeta}>
-                      <span>
-                        {activeClass === 'all' ? 'Class 1–12' : `Class ${activeClass}`}
-                      </span>
-                      <span>•</span>
-                      <span>50+ Chapters</span>
+                    <div className={styles.cardBody}>
+                      <h3 className={styles.cardTitle}>{subject.subjectName}</h3>
+                      <div className={styles.cardMeta}>
+                        <span>Class {subject.class}</span>
+                        {subject.chapters?.length > 0 && (
+                          <>
+                            <span>•</span>
+                            <span>
+                              {subject.chapters.length} Chapter
+                              {subject.chapters.length === 1 ? '' : 's'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className={styles.cardFooter}>
+                      <span className={styles.cardActionText}>Explore Subject</span>
+                      <ArrowRight size={16} color="var(--color-primary)" />
                     </div>
                   </div>
-
-                  <div className={styles.cardFooter}>
-                    <span className={styles.cardActionText}>Explore Subject</span>
-                    <ArrowRight size={16} color="var(--color-primary)" />
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
 
         {/* Free resources from DIKSHA for the selected board / class */}
         <DikshaFeaturedSection
           board={activeBoard === 'all' ? undefined : isStateBoardActive ? selectedStateBoard : activeBoard}
+          boardLabel={activeBoard === 'all' ? undefined : activeBoardName}
           grade={activeClass === 'all' ? undefined : activeClass}
         />
       </div>

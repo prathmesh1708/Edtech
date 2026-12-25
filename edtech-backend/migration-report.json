@@ -1,0 +1,92 @@
+{
+  "mode": "apply",
+  "startedAt": "2026-12-14T11:13:49.050Z",
+  "source": {
+    "Syllabus": 13,
+    "Subject": 1,
+    "Chapter": 4,
+    "EducationalMaterial": 3,
+    "StudyMaterial": 0
+  },
+  "created": {
+    "boards": 0,
+    "subjects": 0,
+    "chapters": 0,
+    "content": 9,
+    "autoSubjects": 2
+  },
+  "matched": {
+    "subjects": 12,
+    "chapters": 23
+  },
+  "unmatched": [
+    {
+      "stage": "subject",
+      "reason": "unresolved board or class",
+      "legacyId": "seed-state-math-12",
+      "subjectName": "Mathematics",
+      "board": "state",
+      "class": "12"
+    },
+    {
+      "stage": "subject",
+      "reason": "unresolved board or class",
+      "legacyId": "seed-state-phy-12",
+      "subjectName": "Physics",
+      "board": "state",
+      "class": "12"
+    },
+    {
+      "stage": "subject",
+      "reason": "unresolved board or class",
+      "legacyId": "sys-1788349562689",
+      "subjectName": "France",
+      "board": "state",
+      "class": "7"
+    },
+    {
+      "stage": "subject",
+      "reason": "unresolved board or class",
+      "legacyId": "6a980c7adfbe5117342769ca",
+      "subjectName": "France",
+      "board": "state",
+      "class": "Class 7"
+    },
+    {
+      "stage": "chapter",
+      "reason": "subject did not exist - created as draft",
+      "legacyId": "6aa0bcd80bb5b30b0dd28527",
+      "subjectName": "Physics",
+      "board": "CBSE",
+      "class": "Class 10",
+      "createdSubject": "cbse|10|physics"
+    },
+    {
+      "stage": "chapter",
+      "reason": "subject did not exist - created as draft",
+      "legacyId": "6aa0bcd80bb5b30b0dd28528",
+      "subjectName": "Chemistry",
+      "board": "CBSE",
+      "class": "Class 10",
+      "createdSubject": "cbse|10|chemistry"
+    },
+    {
+      "stage": "material",
+      "reason": "chapter not found - attached at subject level",
+      "legacyId": "6a990721dfbe511734276e0a",
+      "title": "Chemical Reactions Diagnostic Quiz Paper",
+      "chapter": "Chapter 1: Chemical Reactions"
+    },
+    {
+      "stage": "material",
+      "reason": "chapter not found - attached at subject level",
+      "legacyId": "6a990721dfbe511734276e08",
+      "title": "Light Reflection and Spherical Lenses Video Lesson",
+      "chapter": "Chapter 10: Light Reflection & Refraction"
+    }
+  ],
+  "notes": [
+    "DIKSHA board values resolved for 22 boards."
+  ],
+  "finishedAt": "2026-12-14T11:13:55.273Z"
+}

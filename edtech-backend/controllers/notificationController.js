@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Notification from '../models/Notification.js';
 import { sendPushToTarget } from '../services/pushService.js';
 
@@ -15,14 +16,6 @@ const getRelativeTime = (date) => {
   if (diffInDays < 30) return `${diffInDays} day${diffInDays > 1 ? 's' : ''} ago`;
   return new Date(date).toLocaleDateString();
 };
-
-// Default seed data if DB is empty
-const initialSeedLogs = [
-  { customId: 'NTF001', title: 'System Maintenance Scheduled', message: 'The study platform will undergo scheduled maintenance this Sunday from 2 AM to 4 AM IST. Live classes will not be available.', target: 'All Users', category: 'Warning' },
-  { customId: 'NTF002', title: 'Mathematics Exam Postponed', message: 'The mock test for Mathematics Class 10 scheduled for tomorrow has been rescheduled to Friday at 10 AM.', target: 'Students', category: 'Reminder' },
-  { customId: 'NTF003', title: 'New Physics Study Material Uploaded', message: 'Chapter 5 Lecture Notes on Electrostatics are now available in the Syllabus & Content portal.', target: 'Students', category: 'Syllabus Update' },
-  { customId: 'NTF004', title: 'Faculty Meet Reminder', message: 'Please attend the monthly alignment meeting today at 4:00 PM in Seminar Hall B.', target: 'Teachers', category: 'Announcement' },
-];
 
 // @desc    Broadcast a new notification (Admin)
 // @route   POST /api/notifications/broadcast
@@ -84,12 +77,7 @@ export const broadcastNotification = async (req, res, next) => {
 // @access  Public / Admin
 export const getAdminNotifications = async (req, res, next) => {
   try {
-    let notifications = await Notification.find().sort({ createdAt: -1 });
-
-    // Pre-seed default records if database has no notifications
-    if (notifications.length === 0) {
-      notifications = await Notification.insertMany(initialSeedLogs);
-    }
+    const notifications = await Notification.find().sort({ createdAt: -1 });
 
     const formatted = notifications.map((n) => ({
       id: n.customId || n._id.toString(),
@@ -116,17 +104,8 @@ export const deleteNotification = async (req, res, next) => {
     const { id } = req.params;
     let deleted;
 
-    // Try finding by _id first or customId
-    if (id.startsWith('NTF')) {
-      deleted = await Notification.findOneAndDelete({ customId: id });
-    } else {
-      deleted = await Notification.findByIdAndDelete(id);
-    }
-
-    if (!deleted) {
-      // If not found by customId, try by _id
-      deleted = await Notification.findByIdAndDelete(id);
-    }
+    // By _id or by custom id ('NTF001'); an unknown one of either kind is a 404.
+    deleted = await Notification.findOneAndDelete(mongoose.isValidObjectId(id) ? { _id: id } : { customId: id });
 
     if (deleted) {
       res.json({ message: 'Notification deleted successfully', id });
@@ -144,8 +123,8 @@ export const deleteNotification = async (req, res, next) => {
 // @access  Public / User
 export const getUserNotifications = async (req, res, next) => {
   try {
-    const roleParam = (req.query.role || req.user?.role || 'student').toLowerCase();
-    const userId = req.user?._id || req.query.userId;
+    const roleParam = (req.user?.role || 'student').toLowerCase();
+    const userId = req.user._id; // only the signed-in user, never a client-supplied id
 
     let targetGroups = ['All Users'];
     if (roleParam === 'student') {
@@ -165,15 +144,10 @@ export const getUserNotifications = async (req, res, next) => {
 
     if (userId) {
       query.$or.push({ user: userId });
+      query.dismissedBy = { $ne: userId };
     }
 
-    let notifications = await Notification.find(query).sort({ createdAt: -1 });
-
-    // Seed if empty
-    if (notifications.length === 0 && (await Notification.countDocuments()) === 0) {
-      await Notification.insertMany(initialSeedLogs);
-      notifications = await Notification.find(query).sort({ createdAt: -1 });
-    }
+    const notifications = await Notification.find(query).sort({ createdAt: -1 });
 
     const formatted = notifications.map((n) => {
       const isRead = userId && n.readBy
@@ -206,9 +180,10 @@ export const getUserNotifications = async (req, res, next) => {
 export const markNotificationAsRead = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const userId = req.user?._id || req.body.userId;
+    const userId = req.user._id;
 
-    const notification = await Notification.findById(id) || await Notification.findOne({ customId: id });
+    // Custom ids ('NTF001') are not ObjectIds; looking one up by _id used to throw a 500.
+    const notification = await Notification.findOne(mongoose.isValidObjectId(id) ? { _id: id } : { customId: id });
 
     if (!notification) {
       res.status(404);
@@ -234,7 +209,7 @@ export const markNotificationAsRead = async (req, res, next) => {
 // @access  Public / User
 export const markAllNotificationsAsRead = async (req, res, next) => {
   try {
-    const userId = req.user?._id || req.body.userId;
+    const userId = req.user._id;
 
     if (userId) {
       await Notification.updateMany(
@@ -246,6 +221,51 @@ export const markAllNotificationsAsRead = async (req, res, next) => {
     }
 
     res.json({ message: 'All notifications marked as read' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Hide one notification from a user's own list (others still see it)
+// @route   DELETE /api/notifications/:id/dismiss
+// @access  Public / User
+export const dismissNotification = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user._id;
+
+    if (!userId || !mongoose.isValidObjectId(userId)) {
+      res.status(400);
+      throw new Error('A valid userId is required');
+    }
+
+    const filter = mongoose.isValidObjectId(id) ? { _id: id } : { customId: id };
+    await Notification.updateOne(filter, { $addToSet: { dismissedBy: userId } });
+
+    res.json({ message: 'Notification dismissed', id });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Hide every notification from a user's own list
+// @route   DELETE /api/notifications/clear-all
+// @access  Public / User
+export const clearAllNotifications = async (req, res, next) => {
+  try {
+    const userId = req.user._id;
+
+    if (!userId || !mongoose.isValidObjectId(userId)) {
+      res.status(400);
+      throw new Error('A valid userId is required');
+    }
+
+    await Notification.updateMany(
+      { dismissedBy: { $ne: userId } },
+      { $addToSet: { dismissedBy: userId } }
+    );
+
+    res.json({ message: 'All notifications cleared' });
   } catch (error) {
     next(error);
   }

@@ -17,41 +17,6 @@ import { useToast } from '../../../../../src/views/components/common/Toast/Toast
 import bannerService from '../../../../../src/models/services/bannerService';
 import styles from './BannersManagement.module.css';
 
-const initialBanners = [
-  { 
-    id: 'BNR001', 
-    _id: 'BNR001',
-    title: '2026 Fall Enrollment Open', 
-    imageUrl: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=800&auto=format&fit=crop', 
-    targeting: 'Prospective Students', 
-    scheduleType: 'Permanent',
-    startDate: '',
-    endDate: '',
-    status: 'Active' 
-  },
-  { 
-    id: 'BNR002', 
-    _id: 'BNR002',
-    title: 'Annual Faculty Symposium', 
-    imageUrl: 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?q=80&w=800&auto=format&fit=crop', 
-    targeting: 'Staff & Faculty', 
-    scheduleType: 'Scheduled',
-    startDate: '2026-11-12',
-    endDate: '2026-11-18',
-    status: 'Scheduled' 
-  },
-  { 
-    id: 'BNR003', 
-    _id: 'BNR003',
-    title: 'National Scholarship Exam 2026', 
-    imageUrl: 'https://images.unsplash.com/photo-1497633762265-9d179a990aa6?q=80&w=800&auto=format&fit=crop', 
-    targeting: 'Existing Students', 
-    scheduleType: 'Permanent',
-    startDate: '',
-    endDate: '',
-    status: 'Active' 
-  }
-];
 
 const BannersManagement = () => {
   const [banners, setBanners] = useState([]);
@@ -71,7 +36,7 @@ const BannersManagement = () => {
   // Form states
   const [formData, setFormData] = useState({
     title: '',
-    imageUrl: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=800&auto=format&fit=crop',
+    imageUrl: '',
     targeting: 'Prospective Students',
     scheduleType: 'Permanent',
     startDate: '',
@@ -85,14 +50,14 @@ const BannersManagement = () => {
     try {
       setLoading(true);
       const res = await bannerService.getBanners();
-      if (res.data && res.data.length > 0) {
+      if (Array.isArray(res.data)) {
         setBanners(res.data.map(b => ({ ...b, id: b._id || b.id })));
       } else {
-        setBanners(initialBanners);
+        setBanners([]);
       }
     } catch (err) {
-      console.warn('Backend banners fetch fallback to defaults:', err);
-      setBanners(initialBanners);
+      console.error('Could not fetch banners:', err);
+      setBanners([]);
     } finally {
       setLoading(false);
     }
@@ -105,7 +70,7 @@ const BannersManagement = () => {
   const resetForm = () => {
     setFormData({
       title: '',
-      imageUrl: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=800&auto=format&fit=crop',
+      imageUrl: '',
       targeting: 'Prospective Students',
       scheduleType: 'Permanent',
       startDate: '',

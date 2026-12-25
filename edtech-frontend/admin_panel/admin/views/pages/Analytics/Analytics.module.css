@@ -410,3 +410,32 @@
   border-radius: 3px;
   transition: width 0.4s ease;
 }
+
+.skeletonValue {
+  height: 36px;
+  width: 60%;
+  border-radius: 8px;
+  background: var(--color-border-light, #eef1f5);
+  animation: analytics-skeleton 1.4s ease-in-out infinite;
+}
+
+.skeletonBlock {
+  width: 100%;
+  border-radius: 12px;
+  background: var(--color-border-light, #eef1f5);
+  animation: analytics-skeleton 1.4s ease-in-out infinite;
+}
+
+.emptyState {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+}
+
+@keyframes analytics-skeleton {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}

@@ -1,85 +1,53 @@
-import React, { useState } from 'react';
-import { 
-  ArrowLeft, Clock, Monitor, Smartphone, Tablet, Download, 
-  CheckCircle, AlertCircle, FileText, HelpCircle, Activity, 
-  Calendar, Layers, ShieldCheck, CheckSquare 
+import React from 'react';
+import {
+  ArrowLeft, Clock, Monitor, Download,
+  CheckCircle, Activity, CheckSquare, Inbox
 } from 'lucide-react';
-import { 
-  BarChart, Bar, LineChart, Line, AreaChart, Area, XAxis, YAxis, 
-  CartesianGrid, Tooltip, ResponsiveContainer, Legend 
+import {
+  BarChart, Bar, LineChart, Line, AreaChart, Area, XAxis, YAxis,
+  CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
 import styles from '../StudentManagement.module.css';
 
-const StudentActivityView = ({ student, onBack }) => {
-  const [activeTab, setActiveTab] = useState('all');
+const EmptyState = ({ message }) => (
+  <div className={styles.emptyStateContainer} style={{ padding: 'var(--space-6)' }}>
+    <Inbox size={28} className={styles.emptyIcon} />
+    <p className={styles.subtitle}>{message}</p>
+  </div>
+);
 
+const EmptyRow = ({ colSpan, message }) => (
+  <tr>
+    <td colSpan={colSpan} style={{ textAlign: 'center', padding: 'var(--space-5)' }}>
+      <span className={styles.subtitle}>{message}</span>
+    </td>
+  </tr>
+);
+
+const StudentActivityView = ({ student, onBack }) => {
   if (!student) return null;
 
-  // Mock data for Activity Monitoring Charts
-  const dailyData = [
-    { day: 'Mon', hours: 2.5, quizzes: 3 },
-    { day: 'Tue', hours: 4.1, quizzes: 5 },
-    { day: 'Wed', hours: 3.8, quizzes: 4 },
-    { day: 'Thu', hours: 5.2, quizzes: 6 },
-    { day: 'Fri', hours: 3.0, quizzes: 2 },
-    { day: 'Sat', hours: 6.5, quizzes: 8 },
-    { day: 'Sun', hours: 4.0, quizzes: 5 },
-  ];
+  // Activity records come from the student record returned by the API.
+  // The platform does not expose per-student activity history yet, so anything
+  // the API does not send stays empty rather than being filled with sample rows.
+  const dailyData = student.dailyActivity || [];
+  const weeklyData = student.weeklyActivity || [];
+  const monthlyEngagementData = student.monthlyEngagement || [];
+  const loginHistory = student.loginHistory || [];
+  const quizAttempts = student.quizAttempts || [];
+  const downloadHistory = student.downloadHistory || [];
+  const timeline = student.activityTimeline || [];
 
-  const weeklyData = [
-    { week: 'Week 1', studyHours: 22, lessons: 14 },
-    { week: 'Week 2', studyHours: 28, lessons: 18 },
-    { week: 'Week 3', studyHours: 35, lessons: 24 },
-    { week: 'Week 4', studyHours: 31, lessons: 20 },
-  ];
+  const formatDateTime = (value) => {
+    if (!value) return '—';
+    const d = new Date(value);
+    return isNaN(d.getTime()) ? value : d.toLocaleString('en-GB');
+  };
 
-  const monthlyEngagementData = [
-    { month: 'Jan', engagement: 68, testsPassed: 8 },
-    { month: 'Feb', engagement: 74, testsPassed: 10 },
-    { month: 'Mar', engagement: 82, testsPassed: 12 },
-    { month: 'Apr', engagement: 90, testsPassed: 15 },
-    { month: 'May', engagement: 86, testsPassed: 13 },
-    { month: 'Jun', engagement: 94, testsPassed: 18 },
-  ];
-
-  // Login History Log
-  const loginHistory = [
-    { id: 1, time: '2026-07-24 09:14:22', ip: '192.168.1.45', device: 'Desktop / Windows 11', browser: 'Chrome 126.0', location: 'New York, US', status: 'Success' },
-    { id: 2, time: '2026-07-23 18:30:10', ip: '192.168.1.45', device: 'Mobile / iPhone 15', browser: 'Safari Mobile', location: 'New York, US', status: 'Success' },
-    { id: 3, time: '2026-07-22 14:05:44', ip: '172.56.21.90', device: 'Tablet / iPad Pro', browser: 'Safari', location: 'New York, US', status: 'Success' },
-    { id: 4, time: '2026-07-20 11:20:00', ip: '192.168.1.45', device: 'Desktop / Windows 11', browser: 'Chrome 126.0', location: 'New York, US', status: 'Success' },
-  ];
-
-  // Quiz Attempts
-  const quizAttempts = [
-    { id: 1, quiz: 'Real Numbers & Polynomials Quiz', subject: 'Mathematics', score: '92%', date: '2026-07-23', status: 'Passed' },
-    { id: 2, quiz: 'Cell Biology Chapter Test', subject: 'Biology', score: '88%', date: '2026-07-22', status: 'Passed' },
-    { id: 3, quiz: 'Chemical Reactions Assessment', subject: 'Chemistry', score: '95%', date: '2026-07-20', status: 'Passed' },
-    { id: 4, quiz: 'English Grammar Diagnostic', subject: 'English', score: '78%', date: '2026-07-18', status: 'Passed' },
-  ];
-
-  // Assignment History
-  const assignments = [
-    { id: 1, title: 'Quadratic Equations Worksheet 4', subject: 'Mathematics', submitted: '2026-07-23 16:40', grade: 'A+', status: 'Graded' },
-    { id: 2, title: 'Photosynthesis Lab Experiment Report', subject: 'Biology', submitted: '2026-07-21 12:15', grade: 'A', status: 'Graded' },
-    { id: 3, title: 'Periodic Table & Valency Assignment', subject: 'Chemistry', submitted: '2026-07-19 20:10', grade: 'A+', status: 'Graded' },
-  ];
-
-  // Download History
-  const downloadHistory = [
-    { id: 1, file: 'NCERT Class 10 Math Solutions.pdf', category: 'Study Material', size: '4.2 MB', date: '2026-07-24 10:05' },
-    { id: 2, file: 'Biology Chapter 3 Revision Notes.pdf', category: 'Notes', size: '1.8 MB', date: '2026-07-22 15:30' },
-    { id: 3, file: 'Chemistry Sample Question Paper 2026.pdf', category: 'Exams', size: '3.1 MB', date: '2026-07-19 11:45' },
-  ];
-
-  // Activity Timeline
-  const timeline = [
-    { id: 1, text: 'Completed Lesson 4: Quadratic Formulas in Mathematics', time: '2 hours ago', type: 'lesson' },
-    { id: 2, text: 'Submitted assignment: Quadratic Equations Worksheet 4', time: 'Yesterday at 4:40 PM', type: 'assignment' },
-    { id: 3, text: 'Scored 92% in Real Numbers & Polynomials Quiz', time: 'Yesterday at 2:15 PM', type: 'quiz' },
-    { id: 4, text: 'Downloaded NCERT Class 10 Math Solutions.pdf', time: 'Jul 22, 2026', type: 'download' },
-    { id: 5, text: 'Logged in from Windows Desktop (Chrome 126)', time: 'Jul 22, 2026', type: 'login' },
-  ];
+  const studyHours = student.studyHours;
+  const lastLogin = student.lastLogin || student.lastActiveAt;
+  const lessonsCompleted = student.lessonsCompleted ?? student.coursesCompleted;
+  const downloadsCount = student.downloadsCount;
 
   return (
     <div className={styles.container}>
@@ -103,7 +71,7 @@ const StudentActivityView = ({ student, onBack }) => {
             <Clock size={20} />
           </div>
           <div>
-            <div className={styles.kpiValue}>142.5 hrs</div>
+            <div className={styles.kpiValue}>{studyHours != null ? `${studyHours} hrs` : '—'}</div>
             <div className={styles.kpiLabel}>Total Study Time</div>
           </div>
         </div>
@@ -113,7 +81,7 @@ const StudentActivityView = ({ student, onBack }) => {
             <Monitor size={20} />
           </div>
           <div>
-            <div className={styles.kpiValue}>Today, 09:14 AM</div>
+            <div className={styles.kpiValue}>{lastLogin ? formatDateTime(lastLogin) : '—'}</div>
             <div className={styles.kpiLabel}>Last Active Login</div>
           </div>
         </div>
@@ -123,7 +91,7 @@ const StudentActivityView = ({ student, onBack }) => {
             <CheckCircle size={20} />
           </div>
           <div>
-            <div className={styles.kpiValue}>36 Lessons</div>
+            <div className={styles.kpiValue}>{lessonsCompleted != null ? `${lessonsCompleted} Lessons` : '—'}</div>
             <div className={styles.kpiLabel}>Completed Lessons</div>
           </div>
         </div>
@@ -133,7 +101,7 @@ const StudentActivityView = ({ student, onBack }) => {
             <Download size={20} />
           </div>
           <div>
-            <div className={styles.kpiValue}>18 Downloads</div>
+            <div className={styles.kpiValue}>{downloadsCount != null ? `${downloadsCount} Downloads` : '—'}</div>
             <div className={styles.kpiLabel}>Materials Downloaded</div>
           </div>
         </div>
@@ -146,19 +114,23 @@ const StudentActivityView = ({ student, onBack }) => {
           <div className={styles.chartHeader}>
             <h3>Daily Learning Activity (Hours Spent)</h3>
           </div>
-          <div style={{ width: '100%', height: 260 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dailyData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis dataKey="day" stroke="#64748B" fontSize={12} />
-                <YAxis stroke="#64748B" fontSize={12} />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#1E293B', color: '#FFF', borderRadius: '8px', border: 'none' }}
-                />
-                <Bar dataKey="hours" name="Study Hours" fill="#1A73E8" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {dailyData.length === 0 ? (
+            <EmptyState message="No daily activity recorded for this student yet." />
+          ) : (
+            <div style={{ width: '100%', height: 260 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={dailyData}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <XAxis dataKey="day" stroke="#64748B" fontSize={12} />
+                  <YAxis stroke="#64748B" fontSize={12} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#1E293B', color: '#FFF', borderRadius: '8px', border: 'none' }}
+                  />
+                  <Bar dataKey="hours" name="Study Hours" fill="#1A73E8" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         {/* Weekly Learning Chart */}
@@ -166,25 +138,29 @@ const StudentActivityView = ({ student, onBack }) => {
           <div className={styles.chartHeader}>
             <h3>Weekly Learning Progress</h3>
           </div>
-          <div style={{ width: '100%', height: 260 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={weeklyData}>
-                <defs>
-                  <linearGradient id="colorHours" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#4F6EF7" stopOpacity={0.4}/>
-                    <stop offset="95%" stopColor="#4F6EF7" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis dataKey="week" stroke="#64748B" fontSize={12} />
-                <YAxis stroke="#64748B" fontSize={12} />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#1E293B', color: '#FFF', borderRadius: '8px', border: 'none' }}
-                />
-                <Area type="monotone" dataKey="studyHours" name="Study Hours" stroke="#4F6EF7" fillOpacity={1} fill="url(#colorHours)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {weeklyData.length === 0 ? (
+            <EmptyState message="No weekly progress recorded for this student yet." />
+          ) : (
+            <div style={{ width: '100%', height: 260 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={weeklyData}>
+                  <defs>
+                    <linearGradient id="colorHours" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#4F6EF7" stopOpacity={0.4}/>
+                      <stop offset="95%" stopColor="#4F6EF7" stopOpacity={0}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <XAxis dataKey="week" stroke="#64748B" fontSize={12} />
+                  <YAxis stroke="#64748B" fontSize={12} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#1E293B', color: '#FFF', borderRadius: '8px', border: 'none' }}
+                  />
+                  <Area type="monotone" dataKey="studyHours" name="Study Hours" stroke="#4F6EF7" fillOpacity={1} fill="url(#colorHours)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         {/* Monthly Engagement Chart */}
@@ -192,21 +168,25 @@ const StudentActivityView = ({ student, onBack }) => {
           <div className={styles.chartHeader}>
             <h3>Monthly Engagement & Test Passing Trend</h3>
           </div>
-          <div style={{ width: '100%', height: 260 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={monthlyEngagementData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis dataKey="month" stroke="#64748B" fontSize={12} />
-                <YAxis stroke="#64748B" fontSize={12} />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#1E293B', color: '#FFF', borderRadius: '8px', border: 'none' }}
-                />
-                <Legend />
-                <Line type="monotone" dataKey="engagement" name="Engagement Score (%)" stroke="#22C55E" strokeWidth={3} dot={{ r: 4 }} />
-                <Line type="monotone" dataKey="testsPassed" name="Quizzes Passed" stroke="#A855F7" strokeWidth={3} dot={{ r: 4 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          {monthlyEngagementData.length === 0 ? (
+            <EmptyState message="No monthly engagement recorded for this student yet." />
+          ) : (
+            <div style={{ width: '100%', height: 260 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={monthlyEngagementData}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <XAxis dataKey="month" stroke="#64748B" fontSize={12} />
+                  <YAxis stroke="#64748B" fontSize={12} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#1E293B', color: '#FFF', borderRadius: '8px', border: 'none' }}
+                  />
+                  <Legend />
+                  <Line type="monotone" dataKey="engagement" name="Engagement Score (%)" stroke="#22C55E" strokeWidth={3} dot={{ r: 4 }} />
+                  <Line type="monotone" dataKey="testsPassed" name="Quizzes Passed" stroke="#A855F7" strokeWidth={3} dot={{ r: 4 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
       </div>
 
@@ -230,15 +210,17 @@ const StudentActivityView = ({ student, onBack }) => {
                 </tr>
               </thead>
               <tbody>
-                {loginHistory.map(log => (
-                  <tr key={log.id}>
-                    <td className={styles.cellName}>{log.time}</td>
-                    <td>{log.device}</td>
-                    <td>{log.browser}</td>
-                    <td>{log.ip}</td>
+                {loginHistory.length === 0 ? (
+                  <EmptyRow colSpan={5} message="No login activity recorded for this student yet." />
+                ) : loginHistory.map((log, idx) => (
+                  <tr key={log.id || idx}>
+                    <td className={styles.cellName}>{formatDateTime(log.time)}</td>
+                    <td>{log.device || '—'}</td>
+                    <td>{log.browser || '—'}</td>
+                    <td>{log.ip || '—'}</td>
                     <td>
                       <span className={`${styles.statusBadge} ${styles.active}`}>
-                        {log.status}
+                        {log.status || '—'}
                       </span>
                     </td>
                   </tr>
@@ -254,17 +236,21 @@ const StudentActivityView = ({ student, onBack }) => {
             <Activity size={18} className={styles.detailIcon} />
             <h2>Real-time Activity Timeline</h2>
           </div>
-          <div className={styles.timelineList}>
-            {timeline.map(item => (
-              <div key={item.id} className={styles.timelineItem}>
-                <div className={styles.timelineDot} />
-                <div className={styles.timelineContent}>
-                  <p className={styles.timelineText}>{item.text}</p>
-                  <span className={styles.timelineTime}>{item.time}</span>
+          {timeline.length === 0 ? (
+            <EmptyState message="No recent activity to show." />
+          ) : (
+            <div className={styles.timelineList}>
+              {timeline.map((item, idx) => (
+                <div key={item.id || idx} className={styles.timelineItem}>
+                  <div className={styles.timelineDot} />
+                  <div className={styles.timelineContent}>
+                    <p className={styles.timelineText}>{item.text}</p>
+                    <span className={styles.timelineTime}>{item.time}</span>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -287,10 +273,12 @@ const StudentActivityView = ({ student, onBack }) => {
                 </tr>
               </thead>
               <tbody>
-                {quizAttempts.map(quiz => (
-                  <tr key={quiz.id}>
+                {quizAttempts.length === 0 ? (
+                  <EmptyRow colSpan={4} message="No quiz attempts recorded yet." />
+                ) : quizAttempts.map((quiz, idx) => (
+                  <tr key={quiz.id || idx}>
                     <td className={styles.cellName}>{quiz.quiz}</td>
-                    <td>{quiz.subject}</td>
+                    <td>{quiz.subject || '—'}</td>
                     <td style={{ fontWeight: 'bold', color: '#22C55E' }}>{quiz.score}</td>
                     <td>{quiz.date}</td>
                   </tr>
@@ -317,11 +305,13 @@ const StudentActivityView = ({ student, onBack }) => {
                 </tr>
               </thead>
               <tbody>
-                {downloadHistory.map(dl => (
-                  <tr key={dl.id}>
+                {downloadHistory.length === 0 ? (
+                  <EmptyRow colSpan={4} message="No downloads recorded yet." />
+                ) : downloadHistory.map((dl, idx) => (
+                  <tr key={dl.id || idx}>
                     <td className={styles.cellName}>{dl.file}</td>
-                    <td>{dl.category}</td>
-                    <td>{dl.size}</td>
+                    <td>{dl.category || '—'}</td>
+                    <td>{dl.size || '—'}</td>
                     <td>{dl.date}</td>
                   </tr>
                 ))}

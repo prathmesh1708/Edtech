@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Search, Plus, Edit2, Trash2, X, Clock, BookOpen, Layers, CheckCircle, ListOrdered } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import syllabusManagementService from '../../../../../src/models/services/syllabusManagementService';
-import { STATE_BOARDS } from '../../../../../src/config/constants';
+import { useManagedBoards, BoardSelectOptions } from '../../../../../src/views/components/common/BoardManagerBar';
 import styles from './SyllabusContentManagement.module.css';
 
 const ChapterManagement = () => {
   const toast = useToast();
+  const { boards: managedBoards } = useManagedBoards();
   const [chapters, setChapters] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -23,8 +24,8 @@ const ChapterManagement = () => {
     chapterName: '',
     chapterNumber: 1,
     subject: 'Mathematics',
-    board: 'CBSE',
-    classId: 'Class 10',
+    board: '',
+    classId: '',
     description: '',
     learningObjectives: '',
     estimatedStudyTime: '4 Hours',
@@ -58,8 +59,8 @@ const ChapterManagement = () => {
       chapterName: '',
       chapterNumber: chapters.length + 1,
       subject: subjects[0]?.subjectName || 'Mathematics',
-      board: 'CBSE',
-      classId: 'Class 10',
+      board: '',
+      classId: '',
       description: '',
       learningObjectives: '',
       estimatedStudyTime: '4 Hours',
@@ -75,8 +76,8 @@ const ChapterManagement = () => {
       chapterName: item.chapterName,
       chapterNumber: item.chapterNumber || 1,
       subject: item.subject || 'Mathematics',
-      board: item.board || 'CBSE',
-      classId: item.classId || 'Class 10',
+      board: item.board || '',
+      classId: item.classId || '',
       description: item.description || '',
       learningObjectives: item.learningObjectives || '',
       estimatedStudyTime: item.estimatedStudyTime || '4 Hours',
@@ -125,6 +126,17 @@ const ChapterManagement = () => {
       setIsLoading(false);
     }
   };
+
+  const subjectOptions = React.useMemo(() => {
+    const names = new Set(['Mathematics', 'Physics', 'Chemistry', 'Biology', 'English Literature', 'Science', 'Social Science', 'Hindi', 'English']);
+    subjects.forEach((sub) => {
+      if (sub.subjectName) names.add(sub.subjectName);
+    });
+    chapters.forEach((ch) => {
+      if (ch.subject) names.add(ch.subject);
+    });
+    return Array.from(names);
+  }, [subjects, chapters]);
 
   const filteredItems = chapters.filter(c => {
     const matchesSearch = c.chapterName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -200,11 +212,9 @@ const ChapterManagement = () => {
               onChange={(e) => setSelectedSubject(e.target.value)}
             >
               <option value="All">All Subjects</option>
-              <option value="Mathematics">Mathematics</option>
-              <option value="Physics">Physics</option>
-              <option value="Chemistry">Chemistry</option>
-              <option value="Biology">Biology</option>
-              <option value="English Literature">English Literature</option>
+              {subjectOptions.map(name => (
+                <option key={name} value={name}>{name}</option>
+              ))}
             </select>
 
             <select 
@@ -213,17 +223,7 @@ const ChapterManagement = () => {
               onChange={(e) => setSelectedBoard(e.target.value)}
             >
               <option value="All">All Boards</option>
-              <optgroup label="State Boards">
-                {STATE_BOARDS.map(sb => (
-                  <option key={sb.id} value={sb.name}>{sb.name} ({sb.state})</option>
-                ))}
-              </optgroup>
-              <optgroup label="National & International">
-                <option value="CBSE">CBSE</option>
-                <option value="ICSE">ICSE</option>
-                <option value="IB">IB</option>
-                <option value="Cambridge">Cambridge</option>
-              </optgroup>
+              <BoardSelectOptions boards={managedBoards} valueMode="name" />
             </select>
           </div>
         </div>
@@ -327,11 +327,9 @@ const ChapterManagement = () => {
                       value={formData.subject}
                       onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
                     >
-                      <option value="Mathematics">Mathematics</option>
-                      <option value="Physics">Physics</option>
-                      <option value="Chemistry">Chemistry</option>
-                      <option value="Biology">Biology</option>
-                      <option value="English Literature">English Literature</option>
+                      {subjectOptions.map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -343,24 +341,16 @@ const ChapterManagement = () => {
                         value={formData.board}
                         onChange={(e) => setFormData({ ...formData, board: e.target.value })}
                       >
-                        <optgroup label="State Boards">
-                          {STATE_BOARDS.map(sb => (
-                            <option key={sb.id} value={sb.name}>{sb.name} ({sb.state})</option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="National & International">
-                          <option value="CBSE">CBSE</option>
-                          <option value="ICSE">ICSE</option>
-                          <option value="IB">IB</option>
-                          <option value="Cambridge">Cambridge</option>
-                        </optgroup>
+                        <option value="">Select board</option>
+                        <BoardSelectOptions boards={managedBoards} valueMode="name" legacyValue={formData.board} />
                       </select>
                       <select 
                         className={styles.formSelect}
                         value={formData.classId}
                         onChange={(e) => setFormData({ ...formData, classId: e.target.value })}
                       >
-                        {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
+                        <option value="">Select class</option>
+                      {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
                           <option key={cls} value={cls}>{cls}</option>
                         ))}
                       </select>

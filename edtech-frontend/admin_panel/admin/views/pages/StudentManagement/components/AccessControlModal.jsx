@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, ShieldAlert, Key, CheckCircle, AlertTriangle, UserCheck, RefreshCw, Copy, Check, Lock, BookOpen } from 'lucide-react';
+import { ACADEMIC_SESSIONS } from '../../../../../../src/config/constants';
 import styles from '../StudentManagement.module.css';
 
 const AccessControlModal = ({ 
@@ -12,8 +13,8 @@ const AccessControlModal = ({
 }) => {
   const [password, setPassword] = useState('');
   const [copied, setCopied] = useState(false);
-  const [selectedClass, setSelectedClass] = useState(student?.classId || student?.grade || 'Class 10');
-  const [selectedBatch, setSelectedBatch] = useState(student?.batch || '2025-2026');
+  const [selectedClass, setSelectedClass] = useState(student?.classId || student?.grade || '');
+  const [selectedBatch, setSelectedBatch] = useState(student?.batch || '');
 
   if (!isOpen || !student) return null;
 
@@ -36,7 +37,7 @@ const AccessControlModal = ({
 
   const handleAction = () => {
     if (type === 'reset-password') {
-      onConfirm(password || 'Study123!');
+      onConfirm(password);
     } else if (type === 'change-class-batch') {
       onConfirm({ classId: selectedClass, batch: selectedBatch });
     } else {
@@ -157,6 +158,7 @@ const AccessControlModal = ({
             <div className={styles.formGroup} style={{ marginTop: '1rem', textAlign: 'left' }}>
               <label className={styles.formLabel}>New Class / Grade</label>
               <select className={styles.formSelect} value={selectedClass} onChange={(e) => setSelectedClass(e.target.value)}>
+                <option value="">Select class</option>
                 {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
                   <option key={cls} value={cls}>{cls}</option>
                 ))}
@@ -165,9 +167,10 @@ const AccessControlModal = ({
             <div className={styles.formGroup} style={{ marginTop: '0.75rem', textAlign: 'left' }}>
               <label className={styles.formLabel}>Academic Batch</label>
               <select className={styles.formSelect} value={selectedBatch} onChange={(e) => setSelectedBatch(e.target.value)}>
-                <option value="2025-2026">2025-2026</option>
-                <option value="2024-2025">2024-2025</option>
-                <option value="2023-2024">2023-2024</option>
+                <option value="">Select academic session</option>
+                {ACADEMIC_SESSIONS.map(session => (
+                  <option key={session} value={session}>{session}</option>
+                ))}
               </select>
             </div>
           </div>

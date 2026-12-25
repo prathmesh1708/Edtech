@@ -44,6 +44,18 @@ The frontend falls back to `http://localhost:5001/api` when
 `edtech-frontend/.env` is absent, so it works without one locally. Set
 `VITE_API_URL` when pointing at a deployed backend.
 
+## Uploaded PDFs and videos
+
+Uploads are saved on the disk of the server that receives them, in
+`edtech-backend/uploads`. The database holds only the link. The folder is
+git-ignored, so `git push` / `git pull` never copies it: back it up, and keep it
+when you redeploy.
+
+Upload study material from the live site's admin panel. A backend on your
+computer that is connected to the online database refuses uploads, because the
+file would stay on your computer and students would get a 404. To try uploads
+locally, point `MONGO_URI` at a local database, or set `ALLOW_LOCAL_UPLOADS=true`
+knowing those links will not work on the live site.
 ## Note on the repo root
 
 The root `package.json` / `package-lock.json` exist only for Vercel. Running
@@ -51,3 +63,5 @@ The root `package.json` / `package-lock.json` exist only for Vercel. Running
 `edtech-backend` or `edtech-frontend` first.
 
 DIKSHA content integration (env vars, endpoints, licensing): see [DIKSHA_INTEGRATION.md](DIKSHA_INTEGRATION.md).
+
+AI Learning Assistant (Gemini setup, env vars, endpoints, launch checklist): see [AI_ASSISTANT.md](AI_ASSISTANT.md).

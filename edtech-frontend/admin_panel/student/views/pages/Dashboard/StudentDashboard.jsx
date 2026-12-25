@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { 
   Zap, Clock, ArrowRight, BookOpen, 
-  ChevronRight, CheckCircle2, Circle, Trophy, Plus, Trash2, Lock
+  ChevronRight, CheckCircle2, Circle, Trophy, Plus, Trash2, Lock, Sparkles, ClipboardList, MessageCircleQuestion
 } from 'lucide-react';
 import { ROUTES, generateRoute } from '../../../../../src/config/routes';
 import { useAuth } from '../../../../../src/models/context/AuthContext';
@@ -16,12 +16,10 @@ import styles from './StudentDashboard.module.css';
 
 const StudentDashboard = () => {
   const { user } = useAuth();
-  const { userSubscriptionStatus } = useSyllabusState();
+  const { isSubjectUnlocked } = useSyllabusState();
   const navigate = useNavigate();
 
-  const isSubscribed = userSubscriptionStatus === 'ACTIVE';
-
-  const currentUser = user || { name: 'Aarav Sharma', classId: '10', board: 'CBSE' };
+  const currentUser = user || { name: 'Student', classId: '', board: 'CBSE' };
 
   // Dynamic state initialized for logged in student
   const [loading, setLoading] = useState(true);
@@ -137,12 +135,12 @@ const StudentDashboard = () => {
     }
   };
 
-  const handleSubjectClick = (subjectId) => {
-    if (!isSubscribed) {
-      alert('Subscription plan required to access course content! Redirecting to Subscription Plans...');
+  const handleSubjectClick = (subj) => {
+    const unlocked = isSubjectUnlocked(subj);
+    if (!unlocked) {
       navigate(ROUTES.MY_SYLLABUS);
     } else {
-      navigate(generateRoute(ROUTES.SUBJECT_DETAIL, { subjectId }));
+      navigate(generateRoute(ROUTES.SUBJECT_DETAIL, { subjectId: subj.id || subj._id }));
     }
   };
 
@@ -177,8 +175,25 @@ const StudentDashboard = () => {
         </div>
       </div>
 
+      {/* AI Study Assistant entry point */}
+      <div className={styles.aiPrompt}>
+        <div className={styles.aiPromptIcon}><Sparkles size={22} /></div>
+        <div className={styles.aiPromptText}>
+          <p className={styles.aiPromptTitle}>Stuck on a doubt?</p>
+          <p className={styles.aiPromptSub}>Ask your AI tutor — type it, say it, or snap a photo of the question.</p>
+        </div>
+        <div className={styles.aiPromptActions}>
+          <Button variant="outline" size="sm" iconLeft={<ClipboardList size={16} />} onClick={() => navigate(ROUTES.AI_PRACTICE)}>
+            Practice
+          </Button>
+          <Button variant="primary" size="sm" iconRight={<ArrowRight size={16} />} onClick={() => navigate(ROUTES.AI_CHAT)}>
+            Ask AI
+          </Button>
+        </div>
+      </div>
+
       {/* Live Admin Banners Section (Positioned between Good Afternoon & Stats Grid) */}
-      <div style={{ margin: 'var(--space-6) 0', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+      <div className={styles.bannerSection}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Badge variant="primary">ANNOUNCEMENT</Badge>
           <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', fontWeight: '600' }}>Platform Updates</span>
@@ -237,7 +252,7 @@ const StudentDashboard = () => {
       </div>
 
       {/* Grid of Key Progress statistics */}
-      <div className={`${styles.statsGrid} responsive-grid-3`}>
+      <div className={`${styles.statsGrid} responsive-grid-4`}>
         <Card style={{ padding: 0 }}>
           <div className={styles.statCard}>
             <div>
@@ -273,14 +288,29 @@ const StudentDashboard = () => {
             </div>
           </div>
         </Card>
+
+        <Card clickable style={{ padding: 0 }} onClick={() => navigate(ROUTES.AI_CHAT)}>
+          <div className={styles.statCard}>
+            <div>
+              <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)', textTransform: 'uppercase', fontWeight: '700' }}>AI Doubts Asked</span>
+              <h3 style={{ fontSize: 'var(--text-2xl)', fontWeight: '800', marginTop: '4px' }}>{stats.aiQueriesCount || 0}</h3>
+            </div>
+            <div className={styles.statIcon} style={{ background: 'rgba(139, 92, 246, 0.1)', color: '#8B5CF6' }}>
+              <MessageCircleQuestion size={20} />
+            </div>
+          </div>
+        </Card>
       </div>
 
       {/* Subject Progress Cards */}
       <div>
         <div className={styles.sectionTitle}>
-          <span>My Enrolled Subjects ({currentUser.board?.toUpperCase() || 'CBSE'} Class {currentUser.classId || '10'})</span>
-          <Link to={ROUTES.MY_SYLLABUS} style={{ fontSize: 'var(--text-sm)', color: 'var(--color-accent)', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            View Full Syllabus <ArrowRight size={14} />
+          <span className={styles.sectionTitleHeading}>
+            My Enrolled Subjects ({currentUser.board?.toUpperCase() || 'CBSE'} Class {currentUser.classId || '10'})
+          </span>
+          <Link to={ROUTES.MY_SYLLABUS} className={styles.sectionTitleLink}>
+            <span>View Full Syllabus</span>
+            <ArrowRight size={14} />
           </Link>
         </div>
 
@@ -290,11 +320,13 @@ const StudentDashboard = () => {
           </div>
         ) : subjects.length > 0 ? (
           <div className={`${styles.subjectsGrid} responsive-grid-3`}>
-            {subjects.map((subj) => (
+            {subjects.map((subj) => {
+              const unlocked = isSubjectUnlocked(subj);
+              return (
               <div
                 key={subj.id}
                 className={`${styles.subjectCard} subject-card-hover`}
-                onClick={() => handleSubjectClick(subj.id)}
+                onClick={() => handleSubjectClick(subj)}
                 style={{ cursor: 'pointer', position: 'relative' }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -307,7 +339,7 @@ const StudentDashboard = () => {
                       <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>{subj.chapters}</span>
                     </div>
                   </div>
-                  {!isSubscribed && (
+                  {!unlocked && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--color-error)', padding: '3px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: '700' }}>
                       <Lock size={12} />
                       <span>Locked</span>
@@ -325,8 +357,8 @@ const StudentDashboard = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', color: isSubscribed ? (subj.color || 'var(--color-accent)') : 'var(--color-error)', fontSize: 'var(--text-xs)', fontWeight: '700', gap: '4px' }}>
-                  {isSubscribed ? (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', color: unlocked ? (subj.color || 'var(--color-accent)') : 'var(--color-error)', fontSize: 'var(--text-xs)', fontWeight: '700', gap: '4px' }}>
+                  {unlocked ? (
                     <>
                       <span>Continue Study</span>
                       <ChevronRight size={14} />
@@ -339,11 +371,14 @@ const StudentDashboard = () => {
                   )}
                 </div>
               </div>
-            ))}
+            );
+            })}
           </div>
         ) : (
-          <div style={{ textAlign: 'center', padding: '24px', background: 'var(--color-surface)', borderRadius: 'var(--radius-xl)', marginBottom: 'var(--space-8)', border: '1px dashed var(--color-border)' }}>
-            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>No subjects found for your standard. Subjects added by Admin will appear here.</p>
+          <div className={styles.emptySubjectsBox}>
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', margin: 0 }}>
+              No subjects found for your standard. Subjects added by Admin will appear here.
+            </p>
           </div>
         )}
       </div>
@@ -360,7 +395,7 @@ const StudentDashboard = () => {
           <form onSubmit={addTodo} className={styles.inputGroup}>
             <input 
               type="text" 
-              placeholder="Add a study goal (e.g. Solve physics problems)..." 
+              placeholder="Add a study goal..." 
               value={newTodo}
               onChange={(e) => setNewTodo(e.target.value)}
               className={styles.todoInput}
@@ -380,26 +415,29 @@ const StudentDashboard = () => {
                 <div key={todo.id} className={styles.todoItem} style={{ opacity: todo.completed ? 0.6 : 1 }}>
                   <div 
                     onClick={() => toggleTodo(todo.id)} 
-                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', cursor: 'pointer', flex: 1 }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', cursor: 'pointer', flex: 1, minWidth: 0 }}
                   >
                     {todo.completed ? (
-                      <CheckCircle2 size={18} color="var(--color-success)" />
+                      <CheckCircle2 size={18} color="var(--color-success)" style={{ flexShrink: 0 }} />
                     ) : (
-                      <Circle size={18} color="var(--color-text-tertiary)" />
+                      <Circle size={18} color="var(--color-text-tertiary)" style={{ flexShrink: 0 }} />
                     )}
                     <span style={{ 
                       fontSize: 'var(--text-sm)', 
                       fontWeight: '500', 
                       color: 'var(--color-text-primary)',
                       textDecoration: todo.completed ? 'line-through' : 'none',
-                      transition: 'all 0.2s'
+                      transition: 'all 0.2s',
+                      wordBreak: 'break-word',
+                      overflowWrap: 'break-word'
                     }}>
                       {todo.text}
                     </span>
                   </div>
                   <button 
                     onClick={() => deleteTodo(todo.id)} 
-                    style={{ color: 'var(--color-text-tertiary)', cursor: 'pointer', padding: '4px', background: 'none', border: 'none' }}
+                    style={{ color: 'var(--color-text-tertiary)', cursor: 'pointer', padding: '4px', background: 'none', border: 'none', flexShrink: 0 }}
+                    title="Delete goal"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -410,19 +448,19 @@ const StudentDashboard = () => {
         </div>
 
         {/* Activity feed */}
-        <Card>
+        <Card className={styles.recentCard}>
           <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)', fontFamily: 'var(--font-heading)' }}>Recent Activity</h3>
           <div className={styles.recentList}>
             {activities.length > 0 ? (
               activities.map((r, i) => (
                 <div key={r.id || i} className={styles.recentRow}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                    <span style={{ fontSize: 'var(--text-sm)', fontWeight: '600', color: 'var(--color-text-primary)' }}>{r.text}</span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
+                    <span style={{ fontSize: 'var(--text-sm)', fontWeight: '600', color: 'var(--color-text-primary)', wordBreak: 'break-word' }}>{r.text}</span>
                     <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)' }}>
                       {r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recently'}
                     </span>
                   </div>
-                  <Badge variant={i % 3 === 0 ? 'primary' : i % 3 === 1 ? 'secondary' : 'success'} size="sm">
+                  <Badge variant={i % 3 === 0 ? 'primary' : i % 3 === 1 ? 'secondary' : 'success'} size="sm" style={{ flexShrink: 0 }}>
                     {r.badge || 'Activity'}
                   </Badge>
                 </div>

@@ -516,6 +516,11 @@ p {
   to { transform: rotate(360deg); }
 }
 
+/* Inline loading indicator (e.g. file-upload progress in the syllabus builder) */
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
 @keyframes gradientShift {
   0% { background-position: 0% 50%; }
   50% { background-position: 100% 50%; }
@@ -640,4 +645,9 @@ p {
   .public-main-content {
     padding-bottom: 72px; /* Bottom Nav Bar space */
   }
+}
+
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }

@@ -3,6 +3,8 @@ import Admin from '../models/Admin.js';
 import Syllabus from '../models/Syllabus.js';
 import Subscription from '../models/Subscription.js';
 import Todo from '../models/Todo.js';
+import { exactText } from '../utils/regex.js';
+import { normClass, classMatchRegex } from './syllabusController.js';
 
 // @desc    Get 100% dynamic analytics & real-time metrics computed directly from database
 // @route   GET /api/analytics
@@ -29,7 +31,7 @@ export const getAnalyticsData = async (req, res, next) => {
     // Match conditions for User collection
     const userMatch = { role: 'student' };
     if (board && board !== 'all') {
-      userMatch.board = { $regex: new RegExp(`^${board}$`, 'i') };
+      userMatch.board = exactText(board);
     }
 
     // 1. Core Database Counts & Metrics
@@ -39,18 +41,18 @@ export const getAnalyticsData = async (req, res, next) => {
     // Syllabus match
     const syllabusMatch = {};
     if (board && board !== 'all') {
-      syllabusMatch.board = { $regex: new RegExp(`^${board}$`, 'i') };
+      syllabusMatch.board = exactText(board);
     }
     const totalSyllabusesCount = await Syllabus.countDocuments(syllabusMatch);
 
-    // Subscriptions
-    const activeSubscriptions = await Subscription.find({ status: 'active' });
+    // Subscriptions (only active, non-expired count toward live revenue)
+    const activeSubscriptions = await Subscription.find({ status: 'active', expiresAt: { $gt: new Date() } });
     const totalRevenue = activeSubscriptions.reduce((acc, sub) => acc + (sub.price || 0), 0);
 
     // Todos / Completion estimation
     const totalTodos = await Todo.countDocuments();
     const completedTodos = await Todo.countDocuments({ completed: true });
-    const quizCompletionRateNum = totalTodos > 0 ? ((completedTodos / totalTodos) * 100).toFixed(1) : '88.4';
+    const quizCompletionRateNum = totalTodos > 0 ? ((completedTodos / totalTodos) * 100).toFixed(1) : '0.0';
 
     // 2. User Growth Time-Series (Grouping by Date)
     const userGrowthAgg = await User.aggregate([
@@ -127,13 +129,6 @@ export const getAnalyticsData = async (req, res, next) => {
           color: palette[idx % palette.length]
         };
       });
-    } else {
-      subjectData = [
-        { name: 'Mathematics', hours: 150, value: 40, color: '#1A73E8' },
-        { name: 'Science', hours: 120, value: 30, color: '#22C55E' },
-        { name: 'English', hours: 80, value: 20, color: '#F59E0B' },
-        { name: 'Social Studies', hours: 40, value: 10, color: '#8B5CF6' }
-      ];
     }
 
     // 4. Grade Demographics (grouped by classId from User collection)
@@ -148,8 +143,10 @@ export const getAnalyticsData = async (req, res, next) => {
     ]);
 
     const classMap = {};
+    // Accounts store the class as '9' or 'Class 9' (admin-created); count both.
     gradeAgg.forEach(g => {
-      if (g._id) classMap[`Class ${g._id}`] = g.students;
+      const nc = normClass(g._id);
+      if (nc) classMap[`Class ${nc}`] = (classMap[`Class ${nc}`] || 0) + g.students;
     });
 
     const gradeData = ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'].map(cls => ({
@@ -186,7 +183,7 @@ export const getAnalyticsData = async (req, res, next) => {
 
     // 6. Hourly Peak Activity (grouped by hour of User createdAt or active status)
     const hourAgg = await User.aggregate([
-      { $match: userMatch },
+      { $match: { ...userMatch, createdAt: { $type: 'date' } } },
       {
         $group: {
           _id: { $hour: "$createdAt" },
@@ -217,11 +214,6 @@ export const getAnalyticsData = async (req, res, next) => {
         completion: Math.min(100, 75 + idx * 5),
         avgScore: `${82 + (idx % 4)}%`
       }));
-    } else {
-      topCourses = [
-        { id: 1, title: 'CBSE Class 10 Science Mastery', students: totalActiveLearnersCount, completion: 92, avgScore: '88%' },
-        { id: 2, title: 'Class 9 Advanced Mathematics', students: Math.max(0, totalActiveLearnersCount - 1), completion: 86, avgScore: '84%' },
-      ];
     }
 
     res.json({
@@ -230,9 +222,9 @@ export const getAnalyticsData = async (req, res, next) => {
       board,
       kpis: {
         totalActiveLearners: totalActiveLearnersCount.toLocaleString(),
-        avgStudyTime: '2h 45m',
+        avgStudyTime: '0h 0m',
         quizCompletionRate: `${quizCompletionRateNum}%`,
-        monthlyRevenue: `$${totalRevenue.toLocaleString()}`,
+        monthlyRevenue: `₹${totalRevenue.toLocaleString('en-IN')}`,
         totalAdmins: totalAdminsCount,
         totalSyllabuses: totalSyllabusesCount,
       },
@@ -256,18 +248,21 @@ export const getEducationalInsights = async (req, res, next) => {
     const { board = 'all', classId = 'all' } = req.query;
 
     const userMatch = { role: 'student' };
-    if (board && board !== 'all') userMatch.board = { $regex: new RegExp(`^${board}$`, 'i') };
-    if (classId && classId !== 'all') userMatch.classId = classId;
+    if (board && board !== 'all') userMatch.board = exactText(board);
+    if (classId && classId !== 'all') {
+      const nc = normClass(classId);
+      userMatch.classId = nc ? classMatchRegex(nc) : exactText(classId);
+    }
 
     const students = await User.find(userMatch).select('name email classId board phone schoolName');
     const studentCount = students.length;
 
     // Academic KPIs
     const kpis = {
-      avgTestScore: '84.2%',
-      syllabusMastery: '91.5%',
-      assignmentPassRate: '89.8%',
-      atRiskStudentsCount: Math.min(studentCount, 12),
+      avgTestScore: '0%',
+      syllabusMastery: '0%',
+      assignmentPassRate: '0%',
+      atRiskStudentsCount: 0,
     };
 
     res.json({

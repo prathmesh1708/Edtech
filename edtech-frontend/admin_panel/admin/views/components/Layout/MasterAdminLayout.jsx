@@ -3,11 +3,12 @@ import { Outlet, Navigate } from 'react-router-dom';
 import Sidebar from '../Sidebar/Sidebar';
 import Topbar from '../Topbar/Topbar';
 import { useAuth } from '../../../../../src/models/context/AuthContext';
-import { ROUTES } from '../../../../../src/config/routes';
+import { adminPortalRedirect } from '../../../../../src/models/auth/portalAccess';
 import styles from './MasterAdminLayout.module.css';
 
 const MasterAdminLayout = () => {
-  const { isAuthenticated, isAdmin, loading } = useAuth();
+  const { user, isAuthenticated, loading } = useAuth();
+  const redirectTo = adminPortalRedirect({ isAuthenticated, role: user?.role });
 
   if (loading) {
     return (
@@ -17,8 +18,10 @@ const MasterAdminLayout = () => {
     );
   }
 
-  if (!isAuthenticated || !isAdmin) {
-    return <Navigate to={ROUTES.ADMIN_LOGIN} replace />;
+  // A signed-in student is sent to their own dashboard: the admin login form is
+  // not something the account they hold could ever satisfy.
+  if (redirectTo) {
+    return <Navigate to={redirectTo} replace />;
   }
 
   return (

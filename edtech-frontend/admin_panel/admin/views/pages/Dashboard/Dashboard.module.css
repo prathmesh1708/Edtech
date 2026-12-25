@@ -213,3 +213,82 @@
   font-weight: var(--font-bold);
   color: var(--color-text-primary);
 }
+
+.skeletonValue {
+  height: 38px;
+  width: 55%;
+  border-radius: 8px;
+  background: var(--color-border-light, #eef1f5);
+  animation: dash-skeleton 1.4s ease-in-out infinite;
+}
+
+.skeletonBlock {
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  border-radius: 12px;
+  background: var(--color-border-light, #eef1f5);
+  animation: dash-skeleton 1.4s ease-in-out infinite;
+}
+
+.emptyState {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+@keyframes dash-skeleton {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* Shown when the analytics rollup fails or times out, so the dashboard explains itself
+   instead of leaving every card on '—' with only a console line. */
+.errorBanner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid #EF4444;
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.errorIcon {
+  flex-shrink: 0;
+  color: #EF4444;
+}
+
+.errorText {
+  flex: 1;
+  font-size: 14px;
+  color: var(--color-text-primary);
+}
+
+.retryButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.retryButton:hover {
+  background: var(--color-background);
+}

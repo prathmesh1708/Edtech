@@ -30,7 +30,7 @@ const Settings = () => {
   const { theme, setTheme } = useTheme();
   
   // Set fallback state if user context is empty/null
-  const currentUser = user || { name: 'John Doe', email: 'student@example.com', board: 'cbse', stateBoard: 'state-mp', classId: '10' };
+  const currentUser = user || { name: '', email: '', board: 'cbse', stateBoard: 'state-mp', classId: '' };
 
   const [name, setName] = useState(currentUser.name);
   const [email, setEmail] = useState(currentUser.email);

@@ -1,33 +1,34 @@
+import mongoose from 'mongoose';
 import Banner from '../models/Banner.js';
 
 // @desc    Get all banners (Admin)
 // @route   GET /api/banners
-export const getBanners = async (req, res) => {
+export const getBanners = async (req, res, next) => {
   try {
     const banners = await Banner.find().sort({ createdAt: -1 });
     res.json(banners);
   } catch (error) {
-    res.status(500).json({ message: error.message || 'Failed to fetch banners' });
+    next(error);
   }
 };
 
 // @desc    Get active banners for student/home dashboard
 // @route   GET /api/banners/active
-export const getActiveBanners = async (req, res) => {
+export const getActiveBanners = async (req, res, next) => {
   try {
     const activeBanners = await Banner.find({ $or: [{ status: 'Active' }, { active: true }] }).sort({ createdAt: -1 });
     res.json(activeBanners);
   } catch (error) {
-    res.status(500).json({ message: error.message || 'Failed to fetch active banners' });
+    next(error);
   }
 };
 
 // @desc    Create a new banner
 // @route   POST /api/banners
-export const createBanner = async (req, res) => {
+export const createBanner = async (req, res, next) => {
   try {
     const { title, imageUrl, link, targeting, scheduleType, startDate, endDate, status, placement } = req.body;
-    
+
     if (!title || !imageUrl) {
       return res.status(400).json({ message: 'Title and Image URL are required.' });
     }
@@ -42,19 +43,22 @@ export const createBanner = async (req, res) => {
       endDate: endDate || '',
       status: status || 'Active',
       placement: placement || 'dashboard',
-      active: status === 'Active'
+      active: (status || 'Active') === 'Active'
     });
 
     res.status(201).json(banner);
   } catch (error) {
-    res.status(500).json({ message: error.message || 'Failed to create banner' });
+    next(error);
   }
 };
 
 // @desc    Update a banner
 // @route   PUT /api/banners/:id
-export const updateBanner = async (req, res) => {
+export const updateBanner = async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid banner id' });
+    }
     const banner = await Banner.findById(req.params.id);
 
     if (!banner) {
@@ -77,14 +81,17 @@ export const updateBanner = async (req, res) => {
     const updatedBanner = await banner.save();
     res.json(updatedBanner);
   } catch (error) {
-    res.status(500).json({ message: error.message || 'Failed to update banner' });
+    next(error);
   }
 };
 
 // @desc    Delete a banner
 // @route   DELETE /api/banners/:id
-export const deleteBanner = async (req, res) => {
+export const deleteBanner = async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid banner id' });
+    }
     const banner = await Banner.findById(req.params.id);
 
     if (!banner) {
@@ -94,6 +101,6 @@ export const deleteBanner = async (req, res) => {
     await banner.deleteOne();
     res.json({ message: 'Banner removed successfully' });
   } catch (error) {
-    res.status(500).json({ message: error.message || 'Failed to delete banner' });
+    next(error);
   }
 };

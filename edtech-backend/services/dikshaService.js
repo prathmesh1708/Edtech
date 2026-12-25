@@ -22,12 +22,14 @@ export class DikshaError extends Error {
 
 // Read lazily: server.js loads dotenv after its imports are evaluated.
 const config = () => {
-  const raw = (process.env.DIKSHA_API_BASE_URL || 'https://diksha.gov.in').trim().replace(/\/+$/, '');
+  // No built-in host: an unset, unparseable or non-https value switches the integration
+  // off (routes answer 503 DIKSHA_NOT_CONFIGURED) rather than calling a host nobody chose.
+  const raw = (process.env.DIKSHA_API_BASE_URL || '').trim().replace(/\/+$/, '');
   let base = null;
   try {
     if (raw && new URL(raw).protocol === 'https:') base = raw;
   } catch {
-    base = 'https://diksha.gov.in';
+    base = null;
   }
   return {
     base,

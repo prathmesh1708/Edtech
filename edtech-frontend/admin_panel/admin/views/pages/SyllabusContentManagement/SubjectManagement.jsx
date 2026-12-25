@@ -2,13 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { Search, Plus, Edit2, Trash2, X, BookOpen, Layers, CheckCircle } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import syllabusManagementService from '../../../../../src/models/services/syllabusManagementService';
-import { BOARDS, STATE_BOARDS } from '../../../../../src/config/constants';
+import { useManagedBoards, BoardSelectOptions } from '../../../../../src/views/components/common/BoardManagerBar';
 import styles from './SyllabusContentManagement.module.css';
 
 const SubjectManagement = () => {
   const toast = useToast();
   const [subjects, setSubjects] = useState([]);
-  const [registeredBoards, setRegisteredBoards] = useState([]);
+  const { boards: managedBoards, refreshBoards } = useManagedBoards();
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBoard, setSelectedBoard] = useState('All');
@@ -22,8 +22,8 @@ const SubjectManagement = () => {
   const [formData, setFormData] = useState({
     subjectName: '',
     subjectCode: '',
-    board: 'MP Board',
-    classId: 'Class 10',
+    board: '',
+    classId: '',
     price: '',
     quarterlyDiscount: '10',
     yearlyDiscount: '20',
@@ -35,12 +35,9 @@ const SubjectManagement = () => {
   const fetchSubjectsAndBoards = async () => {
     setIsLoading(true);
     try {
-      const [subjRes, boardsRes] = await Promise.all([
-        syllabusManagementService.getSubjects(),
-        syllabusManagementService.getBoards().catch(() => ({ data: [] }))
-      ]);
+      const subjRes = await syllabusManagementService.getSubjects();
       setSubjects(subjRes.data || []);
-      setRegisteredBoards(boardsRes.data || []);
+      await refreshBoards();
     } catch (err) {
       toast.error('Failed to load subject directory.', 'Error');
     } finally {
@@ -52,43 +49,23 @@ const SubjectManagement = () => {
     fetchSubjectsAndBoards();
   }, []);
 
-  // Compute all available boards (standard + state boards + database registered)
-  const allBoardOptions = React.useMemo(() => {
-    const list = [
-      { name: 'CBSE', type: 'National' },
-      { name: 'ICSE', type: 'National' },
-      { name: 'IB', type: 'International' },
-      { name: 'Cambridge', type: 'International' },
-    ];
-
-    // Add STATE_BOARDS
-    STATE_BOARDS.forEach(sb => {
-      if (!list.some(b => b.name.toLowerCase() === sb.name.toLowerCase())) {
-        list.push({ name: sb.name, state: sb.state, type: 'State Board' });
-      }
-    });
-
-    // Add registered boards from backend DB
-    registeredBoards.forEach(rb => {
-      if (!list.some(b => b.name.toLowerCase() === rb.boardName.toLowerCase())) {
-        list.push({
-          name: rb.boardName,
-          state: rb.stateName || '',
-          type: rb.boardType || (rb.stateName ? 'State Board' : 'Custom')
-        });
-      }
-    });
-
-    return list;
-  }, [registeredBoards]);
+  // Single source of truth: MongoDB boards collection (managed in Global Syllabus / Board Management)
+  const allBoardOptions = React.useMemo(
+    () => managedBoards.map((rb) => ({
+      name: rb.boardName,
+      state: rb.stateName || '',
+      type: rb.boardType || (rb.stateName ? 'State Board' : 'National'),
+    })),
+    [managedBoards]
+  );
 
   const handleOpenAdd = () => {
     setCurrentItem(null);
     setFormData({
       subjectName: '',
       subjectCode: '',
-      board: 'MP Board',
-      classId: 'Class 10',
+      board: '',
+      classId: '',
       price: '',
       quarterlyDiscount: '10',
       yearlyDiscount: '20',
@@ -104,8 +81,8 @@ const SubjectManagement = () => {
     setFormData({
       subjectName: item.subjectName,
       subjectCode: item.subjectCode || '',
-      board: item.board || 'CBSE',
-      classId: item.classId || 'Class 10',
+      board: item.board || '',
+      classId: item.classId || '',
       price: item.price !== undefined && item.price !== null ? item.price : '',
       quarterlyDiscount: item.quarterlyDiscount !== undefined && item.quarterlyDiscount !== null ? item.quarterlyDiscount : '10',
       yearlyDiscount: item.yearlyDiscount !== undefined && item.yearlyDiscount !== null ? item.yearlyDiscount : '20',
@@ -253,16 +230,7 @@ const SubjectManagement = () => {
               onChange={(e) => setSelectedBoard(e.target.value)}
             >
               <option value="All">All Education Boards</option>
-              <optgroup label="State Boards">
-                {allBoardOptions.filter(b => b.type === 'State Board').map(b => (
-                  <option key={b.name} value={b.name}>{b.name} {b.state ? `(${b.state})` : ''}</option>
-                ))}
-              </optgroup>
-              <optgroup label="National & International">
-                {allBoardOptions.filter(b => b.type !== 'State Board').map(b => (
-                  <option key={b.name} value={b.name}>{b.name}</option>
-                ))}
-              </optgroup>
+              <BoardSelectOptions boards={managedBoards} valueMode="name" />
             </select>
 
             <select 
@@ -419,16 +387,8 @@ const SubjectManagement = () => {
                       value={formData.board}
                       onChange={(e) => setFormData({ ...formData, board: e.target.value })}
                     >
-                      <optgroup label="State Boards (UP, MP, Maharashtra, Bihar, etc.)">
-                        {allBoardOptions.filter(b => b.type === 'State Board').map(b => (
-                          <option key={b.name} value={b.name}>{b.name} {b.state ? `(${b.state})` : ''}</option>
-                        ))}
-                      </optgroup>
-                      <optgroup label="National & International Boards">
-                        {allBoardOptions.filter(b => b.type !== 'State Board').map(b => (
-                          <option key={b.name} value={b.name}>{b.name}</option>
-                        ))}
-                      </optgroup>
+                      <option value="">Select board</option>
+                      <BoardSelectOptions boards={managedBoards} valueMode="name" legacyValue={formData.board} />
                     </select>
                   </div>
 
@@ -439,6 +399,7 @@ const SubjectManagement = () => {
                       value={formData.classId}
                       onChange={(e) => setFormData({ ...formData, classId: e.target.value })}
                     >
+                      <option value="">Select class</option>
                       {Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`).map(cls => (
                         <option key={cls} value={cls}>{cls}</option>
                       ))}

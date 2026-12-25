@@ -19,13 +19,18 @@ import {
   Check
 } from 'lucide-react';
 import { useAuth } from '../../../../models/context/AuthContext';
+import { resolveBoardInfo } from '../../../../config/constants';
 import useContentController from '../../../../controllers/useContentController';
 import syllabusManagementService from '../../../../models/services/syllabusManagementService';
+import syllabusService from '../../../../models/services/syllabusService';
+import { collectSyllabusResources, DOWNLOADABLE_MATERIAL_TYPES } from '../../../../utils/syllabusResourceUtils';
 import Button from '../../../components/common/Button/Button';
 import Input from '../../../components/common/Input/Input';
 import Card from '../../../components/common/Card/Card';
 import Badge from '../../../components/common/Badge/Badge';
 import { downloadPDF } from '../../../../utils/pdfGenerator';
+import { resolveUploadUrl } from '../../../../utils/resourceUtils';
+import styles from './Notes.module.css';
 
 // Helper function to extract numeric class digit (e.g. "Class 7th", "7th", "7" -> "7")
 const normalizeClass = (val) => {
@@ -68,612 +73,30 @@ const getCanonicalSubjectKey = (name) => {
   return clean || 'other';
 };
 
-// Class-adaptive Mock Data generator with rich downloadable PDFs across all subjects
-const getMockDataForClass = (classNum, boardStr) => {
-  const displayClass = `Class ${classNum}`;
-  const fullBoardTag = `${boardStr} ${displayClass}`;
-
-  return {
-    math: {
-      id: 'math',
-      name: 'Mathematics',
-      color: '#3B82F6',
-      chapters: [
-        {
-          id: `m-ch-1-${classNum}`,
-          subjectName: 'Mathematics',
-          subjectColor: '#3B82F6',
-          title: `Chapter 1: Real Numbers & Integers (${displayClass})`,
-          description: `Explore fundamental mathematical properties, number systems, and operations for ${fullBoardTag}.`,
-          digitalMaterial: `Comprehensive ${displayClass} Mathematics study notes covering core theorems, solved examples, and textbook exercise solutions.`,
-          topics: [
-            { title: `${displayClass} Core Number Concepts`, content: `Essential properties, definitions, and identities for ${fullBoardTag} Mathematics curriculum.` },
-            { title: "Solved Practice Problems", content: `Step-by-step solved exemplars tailored specifically for ${displayClass} students.` }
-          ]
-        },
-        {
-          id: `m-ch-2-${classNum}`,
-          subjectName: 'Mathematics',
-          subjectColor: '#3B82F6',
-          title: `Chapter 2: Algebraic Expressions & Equations (${displayClass})`,
-          description: `Master variable operations, polynomial expressions, and linear equations for ${displayClass}.`,
-          digitalMaterial: `Interactive formulas and algebraic identities designed for ${fullBoardTag}.`,
-          topics: [
-            { title: "Linear Equations & Variables", content: `Understanding variable balances, substitution, and graphical solutions in ${displayClass}.` }
-          ]
-        }
-      ],
-      videos: [
-        {
-          id: `m-vid-1-${classNum}`,
-          subjectName: 'Mathematics',
-          title: `${displayClass} Mathematics Chapter 1 Complete Solution Walkthrough`,
-          duration: '12:45',
-          level: fullBoardTag,
-          thumbnail: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&q=80&w=400',
-          videoUrl: 'https://www.w3schools.com/html/mov_bbb.mp4',
-          views: `${fullBoardTag} • 2.5k views`,
-          author: 'Prof. Rajesh Sharma'
-        }
-      ],
-      downloads: [
-        {
-          id: `m-dl-1-${classNum}`,
-          subjectName: 'Mathematics',
-          title: `${fullBoardTag} Mathematics Exemplar Solutions & Formula Sheet`,
-          description: `Complete solved chapter notes and practice question bank for ${displayClass} Mathematics.`,
-          fileSize: '3.4 MB',
-          fileType: 'PDF Document',
-          downloadsCount: 1420
-        },
-        {
-          id: `m-dl-2-${classNum}`,
-          subjectName: 'Mathematics',
-          title: `${fullBoardTag} Integers & Rational Numbers Practice Worksheets`,
-          description: `50+ topic-wise practice problems with step-by-step verified answer keys.`,
-          fileSize: '2.1 MB',
-          fileType: 'PDF Worksheet',
-          downloadsCount: 980
-        }
-      ]
-    },
-    science: {
-      id: 'science',
-      name: 'Science',
-      color: '#8B5CF6',
-      chapters: [
-        {
-          id: `s-ch-1-${classNum}`,
-          subjectName: 'Science',
-          subjectColor: '#8B5CF6',
-          title: `Chapter 1: Chemical Processes & Living Organisms (${displayClass})`,
-          description: `Comprehensive study of scientific principles, physical phenomena, and natural systems for ${fullBoardTag}.`,
-          digitalMaterial: `Detailed ${displayClass} Science summary covering key experiments, definitions, and diagrammatic explanations.`,
-          topics: [
-            { title: `${displayClass} Science Fundamentals`, content: `Core principles and observation techniques in ${fullBoardTag} Science.` },
-            { title: "Experiments & Observation Notes", content: `Practical lab activities and activity questions for ${displayClass}.` }
-          ]
-        }
-      ],
-      videos: [
-        {
-          id: `s-vid-1-${classNum}`,
-          subjectName: 'Science',
-          title: `${displayClass} Science Experiment Demos & Concept Explanations`,
-          duration: '14:20',
-          level: fullBoardTag,
-          thumbnail: 'https://images.unsplash.com/photo-1532187643603-ba119ca4109e?auto=format&fit=crop&q=80&w=400',
-          videoUrl: 'https://www.w3schools.com/html/mov_bbb.mp4',
-          views: `${fullBoardTag} • 3.1k views`,
-          author: 'Dr. Anita Desai'
-        }
-      ],
-      downloads: [
-        {
-          id: `s-dl-1-${classNum}`,
-          subjectName: 'Science',
-          title: `${fullBoardTag} Science Worksheets & Lab Activity Guide`,
-          description: `Practice question worksheets and lab manual notes for ${displayClass} Science.`,
-          fileSize: '2.8 MB',
-          fileType: 'PDF Document',
-          downloadsCount: 2950
-        },
-        {
-          id: `s-dl-2-${classNum}`,
-          subjectName: 'Science',
-          title: `${fullBoardTag} Physical & Chemical Changes Experiment Summary`,
-          description: `Illustrated lab observations, reaction equations, and revision notes.`,
-          fileSize: '3.1 MB',
-          fileType: 'PDF Lab Guide',
-          downloadsCount: 1650
-        }
-      ]
-    },
-    physics: {
-      id: 'physics',
-      name: 'Physics',
-      color: '#6366F1',
-      chapters: [
-        {
-          id: `phy-ch-1-${classNum}`,
-          subjectName: 'Physics',
-          subjectColor: '#6366F1',
-          title: `Chapter 1: Heat, Motion & Electric Current (${displayClass})`,
-          description: `Fundamental laws of motion, temperature measurement, and electrical circuits for ${fullBoardTag}.`,
-          digitalMaterial: `Detailed physics formulas, circuit diagrams, and numerical problems.`,
-          topics: [
-            { title: "Heat & Temperature Units", content: "Conduction, convection, radiation, and clinical thermometer readings." }
-          ]
-        }
-      ],
-      videos: [],
-      downloads: [
-        {
-          id: `phy-dl-1-${classNum}`,
-          subjectName: 'Physics',
-          title: `${fullBoardTag} Physics Formulas & Solved Numerical Bank`,
-          description: `Formula cheatsheet and step-by-step solved physics numericals.`,
-          fileSize: '2.9 MB',
-          fileType: 'PDF Guide',
-          downloadsCount: 1820
-        }
-      ]
-    },
-    chemistry: {
-      id: 'chemistry',
-      name: 'Chemistry',
-      color: '#06B6D4',
-      chapters: [
-        {
-          id: `chem-ch-1-${classNum}`,
-          subjectName: 'Chemistry',
-          subjectColor: '#06B6D4',
-          title: `Chapter 1: Acids, Bases & Salts (${displayClass})`,
-          description: `Understanding pH indicators, neutralization reactions, and chemical salts for ${fullBoardTag}.`,
-          digitalMaterial: `Chemical equations, reaction tables, and lab indicators summary.`,
-          topics: [
-            { title: "Indicators & Neutralization", content: "Litmus, turmeric, and phenolphthalein test observations." }
-          ]
-        }
-      ],
-      videos: [],
-      downloads: [
-        {
-          id: `chem-dl-1-${classNum}`,
-          subjectName: 'Chemistry',
-          title: `${fullBoardTag} Chemistry Reaction Tables & Solved Exercises`,
-          description: `Complete list of chemical reactions and balancing practice sheets.`,
-          fileSize: '2.6 MB',
-          fileType: 'PDF Resource',
-          downloadsCount: 1430
-        }
-      ]
-    },
-    english: {
-      id: 'english',
-      name: 'English',
-      color: '#EC4899',
-      chapters: [
-        {
-          id: `e-ch-1-${classNum}`,
-          subjectName: 'English',
-          subjectColor: '#EC4899',
-          title: `Chapter 1: Literature Prose & Grammar Skills (${displayClass})`,
-          description: `Master reading comprehension, grammar rules, and prose summaries for ${fullBoardTag}.`,
-          digitalMaterial: `Literature summaries, grammar writing rules, and sample letter formats for ${displayClass}.`,
-          topics: [
-            { title: "Prose & Poetry Summary", content: "Key theme analysis, character traits, and vocabulary lists." }
-          ]
-        }
-      ],
-      videos: [
-        {
-          id: `e-vid-1-${classNum}`,
-          subjectName: 'English',
-          title: `${displayClass} English Literature & Writing Skills Masterclass`,
-          duration: '11:10',
-          level: fullBoardTag,
-          thumbnail: 'https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&q=80&w=400',
-          videoUrl: 'https://www.w3schools.com/html/mov_bbb.mp4',
-          views: `${fullBoardTag} • 4.2k views`,
-          author: 'Ma\'am Sunita Verma'
-        }
-      ],
-      downloads: [
-        {
-          id: `e-dl-1-${classNum}`,
-          subjectName: 'English',
-          title: `${fullBoardTag} English Literature & Grammar Practice Booklet`,
-          description: `Important short/long questions and model answers for ${displayClass} English.`,
-          fileSize: '2.1 MB',
-          fileType: 'PDF Document',
-          downloadsCount: 1890
-        },
-        {
-          id: `e-dl-2-${classNum}`,
-          subjectName: 'English',
-          title: `${fullBoardTag} Reading Comprehension & Writing Templates`,
-          description: `Unseen passage exercises, formal letter writing formats, and grammar worksheets.`,
-          fileSize: '1.7 MB',
-          fileType: 'PDF Booklet',
-          downloadsCount: 1120
-        }
-      ]
-    },
-    social: {
-      id: 'social',
-      name: 'Social Studies',
-      color: '#F59E0B',
-      chapters: [
-        {
-          id: `sst-ch-1-${classNum}`,
-          subjectName: 'Social Studies',
-          subjectColor: '#F59E0B',
-          title: `Chapter 1: History & Environment Studies (${displayClass})`,
-          description: `Explore historical timelines, geographical resources, and civics for ${fullBoardTag}.`,
-          digitalMaterial: `Timeline charts, map pointers, and chapter summary sheets for ${displayClass} Social Science.`,
-          topics: [
-            { title: "Historical Developments & Civics", content: `Important events, constitutional concepts, and geography notes for ${displayClass}.` }
-          ]
-        }
-      ],
-      videos: [
-        {
-          id: `sst-vid-1-${classNum}`,
-          subjectName: 'Social Studies',
-          title: `${displayClass} Social Science Interactive Map & History Walkthrough`,
-          duration: '15:30',
-          level: fullBoardTag,
-          thumbnail: 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1?auto=format&fit=crop&q=80&w=400',
-          videoUrl: 'https://www.w3schools.com/html/movie.mp4',
-          views: `${fullBoardTag} • 5.0k views`,
-          author: 'Prof. Vikram Singh'
-        }
-      ],
-      downloads: [
-        {
-          id: `sst-dl-1-${classNum}`,
-          subjectName: 'Social Studies',
-          title: `${fullBoardTag} Social Studies Map Work & Question Bank`,
-          description: `High-resolution maps and solved chapter questions for ${displayClass} Social Studies.`,
-          fileSize: '4.5 MB',
-          fileType: 'PDF Document',
-          downloadsCount: 4120
-        },
-        {
-          id: `sst-dl-2-${classNum}`,
-          subjectName: 'Social Studies',
-          title: `${fullBoardTag} History Timelines & Geography Mind Maps`,
-          description: `Visual revision flowcharts and solved exam questions for History & Civics.`,
-          fileSize: '3.2 MB',
-          fileType: 'PDF Mindmap',
-          downloadsCount: 2240
-        }
-      ]
-    },
-    computer: {
-      id: 'computer',
-      name: 'Computer Science',
-      color: '#10B981',
-      chapters: [
-        {
-          id: `cs-ch-1-${classNum}`,
-          subjectName: 'Computer Science',
-          subjectColor: '#10B981',
-          title: `Chapter 1: IT Fundamentals & Coding Logic (${displayClass})`,
-          description: `Computer fundamentals, cyber safety, and introductory coding concepts for ${displayClass}.`,
-          digitalMaterial: `Hands-on practical guide and IT textbook notes for ${displayClass}.`,
-          topics: [
-            { title: "IT Concepts & Practical Tasks", content: `System software, internet security, and practical code snippets for ${displayClass}.` }
-          ]
-        }
-      ],
-      videos: [
-        {
-          id: `cs-vid-1-${classNum}`,
-          subjectName: 'Computer Science',
-          title: `${displayClass} Computer Science Practical Tutorial`,
-          duration: '18:20',
-          level: fullBoardTag,
-          thumbnail: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&q=80&w=400',
-          videoUrl: 'https://www.w3schools.com/html/mov_bbb.mp4',
-          views: `${fullBoardTag} • 3.8k views`,
-          author: 'Er. Alok Mehta'
-        }
-      ],
-      downloads: [
-        {
-          id: `cs-dl-1-${classNum}`,
-          subjectName: 'Computer Science',
-          title: `${fullBoardTag} IT & Computer Lab Workbook`,
-          description: `Practical assignments and step-by-step IT exercises for ${displayClass}.`,
-          fileSize: '3.2 MB',
-          fileType: 'PDF Document',
-          downloadsCount: 2780
-        },
-        {
-          id: `cs-dl-2-${classNum}`,
-          subjectName: 'Computer Science',
-          title: `${fullBoardTag} Cyber Safety Rules & HTML Coding Cheat Sheet`,
-          description: `Essential internet security guidelines and practical web development basics.`,
-          fileSize: '2.4 MB',
-          fileType: 'PDF Cheatsheet',
-          downloadsCount: 1950
-        }
-      ]
-    },
-    hindi: {
-      id: 'hindi',
-      name: 'Hindi',
-      color: '#EF4444',
-      chapters: [
-        {
-          id: `h-ch-1-${classNum}`,
-          subjectName: 'Hindi',
-          subjectColor: '#EF4444',
-          title: `अध्याय 1: हिंदी साहित्य एवं व्याकरण अभ्यास (${displayClass})`,
-          description: `हिंदी पाठ्यपुस्तक व्याख्या, व्याकरण नियम एवं निबंध लेखन (${fullBoardTag}).`,
-          digitalMaterial: `हिंदी पाठ्यपुस्तक के अध्यायों का सारांश एवं अभ्यास प्रश्नउत्तर।`,
-          topics: [
-            { title: "व्याकरण एवं उत्तर व्याख्या", content: "मुख्य व्याकरण नियम, कठिन शब्दार्थ एवं पाठ सारांश।" }
-          ]
-        }
-      ],
-      videos: [
-        {
-          id: `h-vid-1-${classNum}`,
-          subjectName: 'Hindi',
-          title: `${displayClass} हिंदी पाठ व्याख्या एवं व्याकरण उदाहरण`,
-          duration: '10:15',
-          level: fullBoardTag,
-          thumbnail: 'https://images.unsplash.com/photo-1457369804613-52c61a468e7d?auto=format&fit=crop&q=80&w=400',
-          videoUrl: 'https://www.w3schools.com/html/movie.mp4',
-          views: `${fullBoardTag} • 2.1k views`,
-          author: 'डॉ. मीनाक्षी शर्मा'
-        }
-      ],
-      downloads: [
-        {
-          id: `h-dl-1-${classNum}`,
-          subjectName: 'Hindi',
-          title: `${fullBoardTag} हिंदी अभ्यास प्रश्न पत्र`,
-          description: `परीक्षा उपयोगी महत्वपूर्ण प्रश्न उत्तर एवं निबंध संग्रह।`,
-          fileSize: '2.5 MB',
-          fileType: 'PDF Document',
-          downloadsCount: 1640
-        },
-        {
-          id: `h-dl-2-${classNum}`,
-          subjectName: 'Hindi',
-          title: `${fullBoardTag} हिंदी व्याकरण एवं अपठित गद्यांश संग्रह`,
-          description: `व्याकरण नियम, पत्र लेखन एवं आदर्श उत्तर कुंजी।`,
-          fileSize: '1.8 MB',
-          fileType: 'PDF Practice Sheet',
-          downloadsCount: 1210
-        }
-      ]
-    },
-    sanskrit: {
-      id: 'sanskrit',
-      name: 'Sanskrit',
-      color: '#A855F7',
-      chapters: [
-        {
-          id: `san-ch-1-${classNum}`,
-          subjectName: 'Sanskrit',
-          subjectColor: '#A855F7',
-          title: `अध्याय 1: संस्कृत सुभाषितानि एवं व्याकरणम् (${displayClass})`,
-          description: `संस्कृत श्लोक अर्थ, व्याकरण रूप एवं अनुवाद अभ्यास (${fullBoardTag}).`,
-          digitalMaterial: `संस्कृत श्लोकों का सरल हिंदी अनुवाद एवं शब्दरूप अभ्यास।`,
-          topics: [
-            { title: "सुभाषितानि एवं शब्दरूपाणि", content: "श्लोक अर्थ, संधि एवं धातु रूप अभ्यास।" }
-          ]
-        }
-      ],
-      videos: [],
-      downloads: [
-        {
-          id: `san-dl-1-${classNum}`,
-          subjectName: 'Sanskrit',
-          title: `${fullBoardTag} संस्कृत व्याकरण एवं धातु रूप अभ्यास पुस्तक`,
-          description: `शब्दरूप, धातुरूप एवं श्लोक अनुवाद अभ्यास प्रश्न संग्रह।`,
-          fileSize: '2.2 MB',
-          fileType: 'PDF Document',
-          downloadsCount: 940
-        }
-      ]
-    }
-  };
-};
-
-const s = {
-  container: {
-    width: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--space-6)'
-  },
-  headerBanner: {
-    background: 'var(--gradient-card)',
-    border: '1px solid var(--color-border-light)',
-    borderRadius: 'var(--radius-2xl)',
-    padding: 'var(--space-6) var(--space-8)',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    boxShadow: 'var(--shadow-sm)',
-    position: 'relative',
-    overflow: 'visible',
-    flexWrap: 'wrap',
-    gap: 'var(--space-4)'
-  },
-  glowEffect: {
-    position: 'absolute',
-    top: '-50%',
-    right: '-10%',
-    width: '300px',
-    height: '300px',
-    borderRadius: '50%',
-    background: 'var(--shadow-glow)',
-    filter: 'blur(80px)',
-    opacity: 0.15,
-    pointerEvents: 'none'
-  },
-  primaryTabs: {
-    display: 'flex',
-    gap: 'var(--space-3)',
-    borderBottom: '2px solid var(--color-border-light)',
-    paddingBottom: 'var(--space-2)'
-  },
-  tabButton: (active) => ({
-    padding: 'var(--space-3) var(--space-5)',
-    border: 'none',
-    background: 'transparent',
-    color: active ? 'var(--color-accent)' : 'var(--color-text-secondary)',
-    fontWeight: '700',
-    fontSize: 'var(--text-base)',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--space-2)',
-    position: 'relative',
-    borderBottom: active ? '3px solid var(--color-accent)' : '3px solid transparent',
-    transition: 'all 0.2s',
-    borderRadius: 'var(--radius-md) var(--radius-md) 0 0'
-  }),
-  subTabs: {
-    display: 'flex',
-    gap: 'var(--space-2)',
-    background: 'var(--color-bg-alt)',
-    padding: '6px',
-    borderRadius: 'var(--radius-lg)',
-    width: 'fit-content'
-  },
-  subTabBtn: (active) => ({
-    padding: '8px 16px',
-    border: 'none',
-    borderRadius: 'var(--radius-md)',
-    background: active ? 'var(--color-surface)' : 'transparent',
-    color: active ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
-    fontWeight: '600',
-    fontSize: 'var(--text-xs)',
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-    boxShadow: active ? 'var(--shadow-xs)' : 'none',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px'
-  }),
-  chapterCard: {
-    background: 'var(--color-surface)',
-    border: '1px solid var(--color-border-light)',
-    borderRadius: 'var(--radius-xl)',
-    padding: 'var(--space-5) var(--space-6)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--space-4)',
-    cursor: 'pointer',
-    transition: 'all 0.25s',
-    boxShadow: 'var(--shadow-sm)'
-  },
-  topicRow: {
-    padding: 'var(--space-4) var(--space-5)',
-    background: 'var(--color-bg)',
-    borderRadius: 'var(--radius-lg)',
-    borderLeft: '4px solid var(--color-accent)',
-    borderTop: '1px solid var(--color-border-light)',
-    borderRight: '1px solid var(--color-border-light)',
-    borderBottom: '1px solid var(--color-border-light)',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 'var(--space-3)',
-    cursor: 'pointer',
-    transition: 'all 0.2s ease',
-    boxShadow: 'var(--shadow-xs)'
-  },
-  videoCard: {
-    background: 'var(--color-surface)',
-    border: '1px solid var(--color-border-light)',
-    borderRadius: 'var(--radius-xl)',
-    overflow: 'hidden',
-    display: 'flex',
-    flexDirection: 'column',
-    transition: 'all 0.25s',
-    boxShadow: 'var(--shadow-sm)'
-  },
-  downloadCard: {
-    padding: 'var(--space-5)',
-    background: 'var(--color-surface)',
-    border: '1px solid var(--color-border-light)',
-    borderRadius: 'var(--radius-xl)',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-    gap: 'var(--space-4)',
-    cursor: 'pointer',
-    transition: 'all 0.25s',
-    boxShadow: 'var(--shadow-sm)'
-  },
-  personalNotesGrid: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 2fr',
-    gap: 'var(--space-6)'
-  },
-  noteCard: {
-    padding: 'var(--space-5)',
-    background: 'var(--color-surface)',
-    border: '1px solid var(--color-border-light)',
-    borderRadius: 'var(--radius-xl)',
-    boxShadow: 'var(--shadow-sm)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--space-3)'
-  },
-  modalOverlay: {
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.8)',
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 9999,
-    padding: 'var(--space-4)',
-    backdropFilter: 'blur(8px)'
-  },
-  modalContent: {
-    background: 'var(--color-surface)',
-    borderRadius: 'var(--radius-2xl)',
-    width: '100%',
-    maxWidth: '720px',
-    boxShadow: 'var(--shadow-2xl)',
-    overflow: 'hidden',
-    display: 'flex',
-    flexDirection: 'column',
-    position: 'relative'
-  }
-};
+// Neutral accent used only when a subject record carries no colour of its own
+const DEFAULT_SUBJECT_COLOR = '#6366F1';
 
 const Notes = () => {
   const { user } = useAuth();
   const { notes, addNote, deleteNote } = useContentController();
 
   // Extract student profile class & board
-  const studentClassRaw = user?.classId || user?.grade || '7';
-  const studentClassNum = normalizeClass(studentClassRaw) || '7';
-  const studentBoardStr = user?.board || 'CBSE';
+  const studentClassRaw = user?.classId || user?.grade || '';
+  const studentClassNum = normalizeClass(studentClassRaw);
+  const studentBoardStr = user?.board || '';
+  const classLabel = studentClassNum ? `Class ${studentClassNum}` : 'your class';
+  const curriculumLabel = [studentBoardStr, studentClassNum ? `Class ${studentClassNum}` : null]
+    .filter(Boolean)
+    .join(' ') || 'your curriculum';
   
   // Custom interface states
-  const [selectedSubjects, setSelectedSubjects] = useState(['math', 'science']);
+  const [selectedSubjects, setSelectedSubjects] = useState([]);
   const [adminSubjects, setAdminSubjects] = useState([]);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
 
   const [primaryTab, setPrimaryTab] = useState('materials');
-  const [subTab, setSubTab] = useState('chapters');
+  const [subTab, setSubTab] = useState('downloads');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedChapters, setExpandedChapters] = useState({});
   const [playingVideo, setPlayingVideo] = useState(null);
@@ -688,6 +111,9 @@ const Notes = () => {
   const [content, setContent] = useState('');
 
   const [liveMaterials, setLiveMaterials] = useState([]);
+  const [syllabusRows, setSyllabusRows] = useState([]);
+  const [isLoadingMaterials, setIsLoadingMaterials] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -700,73 +126,109 @@ const Notes = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch subjects & live educational materials from Admin Panel Backend
+  // Fetch subjects, Educational Materials and the curated syllabus from the Admin backend.
+  // Both sources matter: an admin can publish a file through Educational Material
+  // Organization, or attach it to a chapter/topic in Syllabus Management. Reading only
+  // the first used to leave chapter attachments invisible on this page.
   useEffect(() => {
     const fetchAdminData = async () => {
+      setIsLoadingMaterials(true);
+      setLoadError('');
       try {
-        const subjRes = await syllabusManagementService.getSubjects();
-        if (subjRes.data && subjRes.data.length > 0) {
-          setAdminSubjects(subjRes.data);
-        }
+        const [subjRes, matRes, sylRes] = await Promise.all([
+          syllabusManagementService.getSubjects(),
+          syllabusManagementService.getEducationalMaterials(),
+          syllabusService.getAllSyllabus({
+            ...(studentBoardStr ? { board: studentBoardStr } : {}),
+            ...(studentClassNum ? { class: studentClassNum } : {})
+          })
+        ]);
 
-        const matRes = await syllabusManagementService.getEducationalMaterials();
-        if (matRes.data) {
-          setLiveMaterials(matRes.data);
-        }
+        setAdminSubjects(Array.isArray(subjRes?.data) ? subjRes.data : []);
+        setLiveMaterials(Array.isArray(matRes?.data) ? matRes.data : []);
+        setSyllabusRows(Array.isArray(sylRes?.data) ? sylRes.data : []);
       } catch (err) {
-        console.warn('Using fallback subject and material mock datasets:', err);
+        console.error('Failed to load study materials:', err);
+        setAdminSubjects([]);
+        setLiveMaterials([]);
+        setSyllabusRows([]);
+        setLoadError('Could not load study materials. Please try again later.');
+      } finally {
+        setIsLoadingMaterials(false);
       }
     };
     fetchAdminData();
-  }, []);
+  }, [studentBoardStr, studentClassNum]);
 
-  // Class-adapted mock data
-  const classMockData = useMemo(() => {
-    return getMockDataForClass(studentClassNum, studentBoardStr);
-  }, [studentClassNum, studentBoardStr]);
+  // Does an admin record belong to this student's class & board?
+  const matchesStudentScope = useMemo(() => (record) => {
+    if (!record || record.isDeleted) return false;
 
-  // Combine Admin Subjects with Default Mock Subjects without any duplicate names
-  const availableSubjectsList = useMemo(() => {
-    const list = [];
-    const seenNames = new Set();
-
-    const addSubject = (rawName, customColor) => {
-      if (!rawName) return;
-      const formattedName = getNormalizedSubjectName(rawName);
-      const nameKey = formattedName.toLowerCase();
-      if (seenNames.has(nameKey)) return;
-      seenNames.add(nameKey);
-
-      const idKey = getCanonicalSubjectKey(formattedName);
-      list.push({
-        id: idKey,
-        name: formattedName,
-        color: customColor || classMockData[idKey]?.color || '#6366F1'
-      });
-    };
-
-    if (adminSubjects && adminSubjects.length > 0) {
-      adminSubjects.forEach(sItem => {
-        const rawName = sItem.subjectName || sItem.name;
-        if (rawName) addSubject(rawName);
-      });
+    if (studentClassNum && record.classId && String(record.classId).toLowerCase() !== 'all') {
+      const recClass = normalizeClass(record.classId);
+      if (recClass && recClass !== studentClassNum) return false;
     }
 
-    const defaultList = [
-      { name: 'Mathematics', color: '#3B82F6' },
-      { name: 'Science', color: '#8B5CF6' },
-      { name: 'English', color: '#EC4899' },
-      { name: 'Social Studies', color: '#F59E0B' },
-      { name: 'Computer Science', color: '#10B981' },
-      { name: 'Hindi', color: '#EF4444' }
-    ];
+    if (studentBoardStr && record.board && String(record.board).toLowerCase() !== 'all') {
+      const recBoard = resolveBoardInfo(record.board);
+      const stuBoard = resolveBoardInfo(studentBoardStr);
+      if (recBoard.id !== stuBoard.id && String(record.board).toLowerCase() !== studentBoardStr.toLowerCase()) {
+        return false;
+      }
+    }
 
-    defaultList.forEach(d => {
-      addSubject(d.name, d.color);
-    });
+    if (record.status && String(record.status).toLowerCase() === 'inactive') return false;
+
+    return true;
+  }, [studentClassNum, studentBoardStr]);
+
+  // Subject list derived from admin-published subjects and materials for this student only
+  const availableSubjectsList = useMemo(() => {
+    const list = [];
+    const seenKeys = new Set();
+
+    const addSubject = (rawName, color) => {
+      if (!rawName) return;
+      const formattedName = getNormalizedSubjectName(rawName);
+      const idKey = getCanonicalSubjectKey(formattedName);
+      if (!idKey || seenKeys.has(idKey)) return;
+      seenKeys.add(idKey);
+      list.push({ id: idKey, name: formattedName, color: color || DEFAULT_SUBJECT_COLOR });
+    };
+
+    adminSubjects
+      .filter(matchesStudentScope)
+      .forEach(sItem => addSubject(sItem.subjectName || sItem.name, sItem.color));
+
+    liveMaterials
+      .filter(matchesStudentScope)
+      .forEach(m => addSubject(m.subject));
+
+    // Subjects that only exist as curated syllabus rows still need a filter chip,
+    // otherwise their chapter attachments are filtered out before they can render.
+    syllabusRows
+      .filter(row => row && row.isDeleted !== true && String(row.status || 'Published') !== 'Draft')
+      .forEach(row => addSubject(row.subjectName, row.color));
 
     return list;
-  }, [adminSubjects, classMockData]);
+  }, [adminSubjects, liveMaterials, syllabusRows, matchesStudentScope]);
+
+  // Colour lookup backed by the real subject records
+  const subjectColorOf = useMemo(() => {
+    const map = {};
+    availableSubjectsList.forEach(s => { map[s.id] = s.color; });
+    return (key) => map[key] || DEFAULT_SUBJECT_COLOR;
+  }, [availableSubjectsList]);
+
+  // Select every available subject once the real subject list arrives
+  useEffect(() => {
+    setSelectedSubjects(prev => {
+      const validIds = availableSubjectsList.map(s => s.id);
+      const stillValid = prev.filter(id => validIds.includes(id));
+      if (stillValid.length > 0) return stillValid;
+      return validIds;
+    });
+  }, [availableSubjectsList]);
 
   // Handle multi-subject toggle
   const toggleSubjectSelect = (subjId) => {
@@ -796,40 +258,32 @@ const Notes = () => {
     let videos = [];
     let downloads = [];
 
-    // 1. Collect mock items for selected subject keys
-    selectedSubjects.forEach(key => {
-      const dataObj = classMockData[key] || classMockData['science'] || classMockData['math'];
-      if (dataObj) {
-        if (dataObj.chapters) chapters.push(...dataObj.chapters);
-        if (dataObj.videos) videos.push(...dataObj.videos);
-        if (dataObj.downloads) downloads.push(...dataObj.downloads);
-      }
-    });
-
-    // 2. Filter & merge live Admin-published materials matching student's class & board
+    // Filter admin-published materials matching the student's class, board & selected subjects
     if (liveMaterials && liveMaterials.length > 0) {
       const relevantLiveItems = liveMaterials.filter(m => {
         if (m.isDeleted) return false;
 
         // Strict Class Filter: match student class or 'all'
-        if (m.classId && String(m.classId).toLowerCase() !== 'all') {
+        if (studentClassNum && m.classId && String(m.classId).toLowerCase() !== 'all') {
           const matClassNorm = normalizeClass(m.classId);
           if (matClassNorm && matClassNorm !== studentClassNum) {
             return false;
           }
         }
 
-        // Strict Board Filter: match student board or 'all'
-        if (m.board && String(m.board).toLowerCase() !== 'all') {
-          if (String(m.board).toLowerCase() !== studentBoardStr.toLowerCase()) {
+        // Normalized Board Filter: match student board ('state-mp' == 'MP Board') or 'all'
+        if (studentBoardStr && m.board && String(m.board).toLowerCase() !== 'all') {
+          const matBoard = resolveBoardInfo(m.board);
+          const stuBoard = resolveBoardInfo(studentBoardStr);
+          if (matBoard.id !== stuBoard.id && String(m.board).toLowerCase() !== studentBoardStr.toLowerCase()) {
             return false;
           }
         }
 
         // Subject filter
-        if (m.subject) {
+        if (m.subject && selectedSubjects.length > 0) {
           const mKey = getCanonicalSubjectKey(m.subject);
-          if (!selectedSubjects.includes(mKey) && !selectedSubjects.includes(m.subject.toLowerCase())) {
+          if (!selectedSubjects.includes(mKey)) {
             return false;
           }
         }
@@ -838,16 +292,24 @@ const Notes = () => {
       });
 
       const liveChapters = relevantLiveItems
-        .filter(m => m.materialType === 'PDF Notes' || m.materialType === 'Documents' || m.materialType === 'PPT' || m.materialType === 'Assignments')
+        .filter(m => ['PDF Notes', 'Documents', 'PPT', 'Assignments'].includes(m.materialType))
         .map(m => ({
           id: m._id || m.id,
-          subjectName: m.subject || 'Admin Asset',
-          subjectColor: '#2563EB',
+          subjectName: getNormalizedSubjectName(m.subject) || 'Study Material',
+          subjectColor: subjectColorOf(getCanonicalSubjectKey(m.subject)),
           title: m.materialTitle,
-          description: `${m.chapter || 'Chapter Material'} • ${m.board || studentBoardStr} Class ${m.classId || studentClassNum}`,
-          digitalMaterial: m.description || 'Verified study document provided by platform admin.',
+          fileUrl: resolveUploadUrl(m.fileUrl),
+          description: [m.chapter, m.board, m.classId ? `Class ${m.classId}` : null].filter(Boolean).join(' • '),
+          digitalMaterial: m.description || '',
           topics: [
-            { title: m.materialTitle, content: `Format: ${m.materialType}\nFile Size: ${m.fileSize || '2.5 MB'}\nLanguage: ${m.language || 'English'}` }
+            {
+              title: m.materialTitle,
+              content: [
+                m.materialType ? `Format: ${m.materialType}` : null,
+                m.fileSize ? `File Size: ${m.fileSize}` : null,
+                m.language ? `Language: ${m.language}` : null
+              ].filter(Boolean).join('\n')
+            }
           ]
         }));
 
@@ -855,54 +317,71 @@ const Notes = () => {
         .filter(m => m.materialType === 'Videos' || m.materialType === 'External Links')
         .map(m => ({
           id: m._id || m.id,
-          subjectName: m.subject || 'Admin Asset',
+          subjectName: getNormalizedSubjectName(m.subject) || 'Tutorial',
           title: m.materialTitle,
-          duration: '10:00',
-          level: `${m.board || studentBoardStr} Class ${m.classId || studentClassNum}`,
-          thumbnail: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&q=80&w=400',
-          videoUrl: m.fileUrl || 'https://www.w3schools.com/html/mov_bbb.mp4',
-          views: `${m.board || studentBoardStr} Class ${m.classId || studentClassNum}`,
-          author: 'Platform Instructor'
+          duration: m.duration || '',
+          level: [m.board, m.classId ? `Class ${m.classId}` : null].filter(Boolean).join(' '),
+          thumbnail: m.thumbnailUrl || m.thumbnail || '',
+          videoUrl: resolveUploadUrl(m.fileUrl),
+          views: [m.board, m.classId ? `Class ${m.classId}` : null].filter(Boolean).join(' '),
+          author: m.author || m.uploadedBy || ''
         }));
 
       const liveDownloads = relevantLiveItems
-        .filter(m => m.materialType === 'Worksheets' || m.materialType === 'Sample Papers' || m.materialType === 'PPT')
+        .filter(m => DOWNLOADABLE_MATERIAL_TYPES.includes(m.materialType))
         .map(m => ({
           id: m._id || m.id,
-          subjectName: m.subject || 'Admin Asset',
+          subjectName: getNormalizedSubjectName(m.subject) || m.materialType,
           title: m.materialTitle,
-          description: m.description || `Official ${m.materialType} resource for ${m.subject}`,
-          fileSize: m.fileSize || '2.5 MB',
+          fileUrl: resolveUploadUrl(m.fileUrl),
+          description: m.description || '',
+          fileSize: m.fileSize || '',
           fileType: m.materialType,
-          downloadsCount: 220
+          downloadsCount: m.downloadsCount ?? null
         }));
 
-      chapters = [...liveChapters, ...chapters];
-      videos = [...liveVideos, ...videos];
-      downloads = [...liveDownloads, ...downloads];
+      chapters = liveChapters;
+      videos = liveVideos;
+      downloads = liveDownloads;
     }
 
+    // Second source: files an admin attached to a chapter or topic in Syllabus
+    // Management. getAllSyllabus is already scoped to this student's board and class,
+    // so only the subject filter still has to be applied here.
+    const fromSyllabus = collectSyllabusResources(syllabusRows);
+    const inSelectedSubject = (item) =>
+      selectedSubjects.length === 0 ||
+      selectedSubjects.includes(getCanonicalSubjectKey(item.subjectName));
+
+    const seenUrls = new Set([...videos, ...downloads].map(x => x.fileUrl || x.videoUrl).filter(Boolean));
+    const isNew = (item) => {
+      const url = item.fileUrl || item.videoUrl;
+      if (url && seenUrls.has(url)) return false;
+      if (url) seenUrls.add(url);
+      return true;
+    };
+
+    videos = [...videos, ...fromSyllabus.videos.filter(v => inSelectedSubject(v) && isNew(v))];
+    downloads = [...downloads, ...fromSyllabus.downloads.filter(d => inSelectedSubject(d) && isNew(d))];
+
     return { chapters, videos, downloads };
-  }, [selectedSubjects, classMockData, liveMaterials, studentClassNum, studentBoardStr]);
+  }, [selectedSubjects, liveMaterials, syllabusRows, studentClassNum, studentBoardStr, subjectColorOf]);
 
   // Filters items depending on search query
-  const filteredChapters = aggregatedData.chapters.filter(ch => 
-    ch.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    ch.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (ch.subjectName && ch.subjectName.toLowerCase().includes(searchQuery.toLowerCase())) ||
-    ch.topics.some(t => t.title.toLowerCase().includes(searchQuery.toLowerCase()))
+  const query = searchQuery.trim().toLowerCase();
+  const matches = (...values) =>
+    !query || values.some(v => v && String(v).toLowerCase().includes(query));
+
+  const filteredChapters = aggregatedData.chapters.filter(ch =>
+    matches(ch.title, ch.description, ch.subjectName, ...(ch.topics || []).map(t => t.title))
   );
 
   const filteredVideos = aggregatedData.videos.filter(v =>
-    v.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    v.author.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (v.subjectName && v.subjectName.toLowerCase().includes(searchQuery.toLowerCase()))
+    matches(v.title, v.author, v.subjectName)
   );
 
   const filteredDownloads = aggregatedData.downloads.filter(d =>
-    d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    d.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (d.subjectName && d.subjectName.toLowerCase().includes(searchQuery.toLowerCase()))
+    matches(d.title, d.description, d.subjectName)
   );
 
   // Handle personal notes addition
@@ -923,7 +402,7 @@ const Notes = () => {
   };
 
   // Download PDF / file asset with real valid PDF 1.4 binary browser download
-  const startMockDownload = (file) => {
+  const startDownload = (file) => {
     if (file?.fileUrl && file.fileUrl.startsWith('http')) {
       window.open(file.fileUrl, '_blank');
       return;
@@ -941,9 +420,9 @@ const Notes = () => {
             downloadPDF(
               fileName,
               file.title || 'Study Material',
-              file.subjectName || 'Curated Syllabus',
-              `${studentBoardStr} Class ${studentClassNum}`,
-              file.description || 'Verified educational resource provided for CBSE & State Board curriculum.',
+              file.subjectName || '',
+              curriculumLabel,
+              file.description || '',
               file.topics || []
             );
 
@@ -971,82 +450,57 @@ const Notes = () => {
   };
 
   return (
-    <div style={s.container}>
+    <div className={styles.container}>
       {/* Immersive Header Banner with Multi-Subject Selection Dropdown */}
-      <div style={s.headerBanner}>
-        <div style={s.glowEffect} />
-        <div style={{ zIndex: 2 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-            <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: '900', color: 'var(--color-text-primary)', display: 'flex', alignItems: 'center', gap: '8px', fontFamily: 'var(--font-heading)', margin: 0 }}>
+      <div className={styles.headerBanner}>
+        <div className={styles.glowEffect} />
+        <div className={styles.bannerInfo}>
+          <div className={styles.bannerTitleRow}>
+            <h2 className={styles.bannerTitle}>
               <Sparkles size={24} color="var(--color-accent)" /> Notes & Study Hub
             </h2>
             <Badge variant="primary" style={{ background: 'rgba(56, 189, 248, 0.12)', color: 'var(--color-accent)', border: '1px solid rgba(56, 189, 248, 0.3)', width: 'fit-content' }}>
-              📚 Curated for {studentBoardStr} Class {studentClassNum}
+              📚 Curated for {curriculumLabel}
             </Badge>
           </div>
-          <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)', marginTop: '4px' }}>
-            Access curated syllabus notes, topic highlights, digital study materials, video walkthroughs, and downloads for {studentBoardStr} Class {studentClassNum}.
+          <p className={styles.bannerSubtitle}>
+            Access curated syllabus notes, topic highlights, digital study materials, video walkthroughs, and downloads for {curriculumLabel}.
           </p>
         </div>
 
         {/* Multi-Select Subject Dropdown Component */}
-        <div style={{ position: 'relative', zIndex: 20 }} ref={dropdownRef}>
+        <div className={styles.dropdownWrapper} ref={dropdownRef}>
           <button 
             type="button"
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-            style={{
-              padding: '10px 18px',
-              borderRadius: 'var(--radius-xl)',
-              background: 'var(--color-surface)',
-              border: '1px solid var(--color-accent)',
-              color: 'var(--color-text-primary)',
-              fontWeight: '700',
-              fontSize: 'var(--text-sm)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              boxShadow: 'var(--shadow-sm)',
-              transition: 'all 0.2s'
-            }}
+            className={styles.dropdownButton}
           >
             <Filter size={16} color="var(--color-accent)" />
             <span>
-              {selectedSubjects.length === availableSubjectsList.length
+              {availableSubjectsList.length === 0
+                ? 'No Subjects Available'
+                : selectedSubjects.length === availableSubjectsList.length
                 ? 'All Subjects Selected'
                 : selectedSubjects.length === 1
                 ? (availableSubjectsList.find(s => s.id === selectedSubjects[0])?.name || '1 Subject Selected')
                 : `${selectedSubjects.length} Subjects Selected`}
             </span>
-            <ChevronDown size={16} style={{ transform: isDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }} />
+            <ChevronDown size={16} className={`${styles.dropdownChevron} ${isDropdownOpen ? styles.dropdownChevronOpen : ''}`} />
           </button>
 
           {/* Floating Dropdown Menu */}
           {isDropdownOpen && (
-            <div style={{
-              position: 'absolute',
-              top: 'calc(100% + 8px)',
-              right: 0,
-              width: '280px',
-              background: 'var(--color-surface)',
-              border: '1px solid var(--color-border-light)',
-              borderRadius: 'var(--radius-xl)',
-              boxShadow: 'var(--shadow-xl)',
-              padding: 'var(--space-3)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              zIndex: 999
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '6px', borderBottom: '1px solid var(--color-border-light)' }}>
-                <span style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-text-tertiary)', textTransform: 'uppercase' }}>
+            <div className={styles.dropdownMenu}>
+              <div className={styles.dropdownMenuHeader}>
+                <span className={styles.dropdownMenuTitle}>
                   Filter Subjects
                 </span>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div className={styles.dropdownActions}>
                   <button 
                     type="button"
                     onClick={selectAllSubjects}
-                    style={{ background: 'none', border: 'none', color: 'var(--color-accent)', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
+                    className={styles.dropdownActionBtn}
+                    style={{ color: 'var(--color-accent)' }}
                   >
                     Select All
                   </button>
@@ -1054,7 +508,8 @@ const Notes = () => {
                   <button 
                     type="button"
                     onClick={clearSubjectSelection}
-                    style={{ background: 'none', border: 'none', color: 'var(--color-text-tertiary)', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                    className={styles.dropdownActionBtn}
+                    style={{ color: 'var(--color-text-tertiary)' }}
                   >
                     Reset
                   </button>
@@ -1062,23 +517,19 @@ const Notes = () => {
               </div>
 
               {/* Subject Checkbox Options */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '240px', overflowY: 'auto' }}>
+              <div className={styles.dropdownSubjectList}>
+                {availableSubjectsList.length === 0 && (
+                  <div style={{ padding: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+                    No subjects have been published yet.
+                  </div>
+                )}
                 {availableSubjectsList.map(subj => {
                   const isChecked = selectedSubjects.includes(subj.id);
                   return (
                     <div 
                       key={subj.id}
                       onClick={() => toggleSubjectSelect(subj.id)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justify: 'space-between',
-                        padding: '8px 12px',
-                        borderRadius: 'var(--radius-md)',
-                        background: isChecked ? 'var(--color-bg-alt)' : 'transparent',
-                        cursor: 'pointer',
-                        transition: 'background 0.15s'
-                      }}
+                      className={`${styles.dropdownSubjectItem} ${isChecked ? styles.dropdownSubjectActive : ''}`}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                         <div style={{
@@ -1089,7 +540,7 @@ const Notes = () => {
                           background: isChecked ? subj.color : 'transparent',
                           display: 'flex',
                           alignItems: 'center',
-                          justify: 'center',
+                          justifyContent: 'center',
                           color: '#fff',
                           transition: 'all 0.15s'
                         }}>
@@ -1110,25 +561,20 @@ const Notes = () => {
       </div>
 
       {/* Selected Subjects Chips bar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-text-tertiary)', textTransform: 'uppercase' }}>Active Filters:</span>
+      {selectedSubjects.length > 0 && (
+      <div className={styles.chipsBar}>
+        <span className={styles.chipsLabel}>Active Filters:</span>
         {selectedSubjects.map(key => {
           const sObj = availableSubjectsList.find(s => s.id === key);
           if (!sObj) return null;
           return (
             <div 
               key={sObj.id}
+              className={styles.chipItem}
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                borderRadius: 'var(--radius-full)',
                 background: `${sObj.color}15`,
                 color: sObj.color,
-                border: `1px solid ${sObj.color}30`,
-                fontSize: 'var(--text-xs)',
-                fontWeight: '700'
+                border: `1px solid ${sObj.color}30`
               }}
             >
               <span>{sObj.name}</span>
@@ -1139,19 +585,20 @@ const Notes = () => {
           );
         })}
       </div>
+      )}
 
       {/* Primary Tab Navigation */}
-      <div style={s.primaryTabs}>
+      <div className={styles.primaryTabs}>
         <button 
-          style={s.tabButton(primaryTab === 'materials')} 
+          className={`${styles.tabButton} ${primaryTab === 'materials' ? styles.tabButtonActive : ''}`}
           onClick={() => setPrimaryTab('materials')}
         >
           <BookOpen size={18} />
           <span>Study Materials</span>
-          <Badge variant="primary">Class {studentClassNum}</Badge>
+          {studentClassNum && <Badge variant="primary">Class {studentClassNum}</Badge>}
         </button>
         <button 
-          style={s.tabButton(primaryTab === 'personal')} 
+          className={`${styles.tabButton} ${primaryTab === 'personal' ? styles.tabButtonActive : ''}`}
           onClick={() => setPrimaryTab('personal')}
         >
           <FileText size={18} />
@@ -1164,24 +611,17 @@ const Notes = () => {
       {primaryTab === 'materials' && (
         <div>
           {/* Sub Tab selection & Search bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
-            <div style={s.subTabs}>
+          <div className={styles.subTabsControls}>
+            <div className={styles.subTabs}>
               <button 
-                style={s.subTabBtn(subTab === 'chapters')}
-                onClick={() => setSubTab('chapters')}
-              >
-                <BookOpen size={14} />
-                <span>Chapter & Topic Notes</span>
-              </button>
-              <button 
-                style={s.subTabBtn(subTab === 'videos')}
+                className={`${styles.subTabBtn} ${subTab === 'videos' ? styles.subTabBtnActive : ''}`}
                 onClick={() => setSubTab('videos')}
               >
                 <Video size={14} />
                 <span>Video Tutorials</span>
               </button>
               <button 
-                style={s.subTabBtn(subTab === 'downloads')}
+                className={`${styles.subTabBtn} ${subTab === 'downloads' ? styles.subTabBtnActive : ''}`}
                 onClick={() => setSubTab('downloads')}
               >
                 <Download size={14} />
@@ -1189,7 +629,7 @@ const Notes = () => {
               </button>
             </div>
 
-            <div style={{ width: '280px' }}>
+            <div className={styles.searchWrapper}>
               <Input 
                 placeholder="Search notes, topics, videos..."
                 value={searchQuery}
@@ -1199,38 +639,46 @@ const Notes = () => {
             </div>
           </div>
 
-          {/* SECTION A: CHAPTER & TOPIC NOTES */}
+          {/* SECTION A: CHAPTER & TOPIC NOTES (hidden: its tab button was removed, so nothing opens it) */}
           {subTab === 'chapters' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              {filteredChapters.length === 0 ? (
+              {isLoadingMaterials ? (
+                <Card style={{ textAlign: 'center', padding: 'var(--space-8)' }}>
+                  <Clock size={40} color="var(--color-text-tertiary)" style={{ marginBottom: 'var(--space-2)' }} />
+                  <h4>Loading chapter notes...</h4>
+                </Card>
+              ) : filteredChapters.length === 0 ? (
                 <Card style={{ textAlign: 'center', padding: 'var(--space-8)' }}>
                   <BookOpen size={40} color="var(--color-text-tertiary)" style={{ marginBottom: 'var(--space-2)' }} />
-                  <h4>No chapter notes found for Class {studentClassNum}</h4>
-                  <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>Try adjusting your search query or selecting additional subjects in the dropdown filter.</p>
+                  <h4>No chapter notes found for {classLabel}</h4>
+                  <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>
+                    {loadError || 'No study materials have been published for your class yet.'}
+                  </p>
                 </Card>
               ) : (
                 filteredChapters.map(ch => {
                   const isExpanded = expandedChapters[ch.id];
                   return (
-                    <div key={ch.id} style={s.chapterCard}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                    <div key={ch.id} className={styles.chapterCard}>
+                      <div className={styles.chapterHeader}>
+                        <div className={styles.chapterInfo}>
+                          <div className={styles.chapterMetaRow}>
                             <Badge variant="primary" style={{ background: `${ch.subjectColor || 'var(--color-accent)'}20`, color: ch.subjectColor || 'var(--color-accent)', border: `1px solid ${ch.subjectColor || 'var(--color-accent)'}40` }}>
                               {ch.subjectName || 'Syllabus Note'}
                             </Badge>
-                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', fontWeight: '600' }}>{ch.topics.length} Topic Highlights</span>
+                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', fontWeight: '600' }}>{(ch.topics || []).length} Topic Highlights</span>
                           </div>
                           <h3 
                             onClick={() => setActiveTopicModal({ chapter: ch, topic: ch.topics[0] })}
-                            style={{ fontSize: 'var(--text-lg)', fontWeight: '800', color: 'var(--color-text-primary)', fontFamily: 'var(--font-heading)', cursor: 'pointer' }}
-                            className="subject-card-hover"
+                            className={styles.chapterTitle}
                           >
                             {ch.title}
                           </h3>
-                          <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)', marginTop: '4px' }}>
-                            {ch.description}
-                          </p>
+                          {ch.description && (
+                            <p className={styles.chapterDesc}>
+                              {ch.description}
+                            </p>
+                          )}
                         </div>
                         <Button 
                           variant="ghost" 
@@ -1245,26 +693,27 @@ const Notes = () => {
                       {/* Expandable Topic Highlights */}
                       {isExpanded && (
                         <div style={{ marginTop: 'var(--space-2)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                          <div style={{ padding: 'var(--space-4)', background: 'var(--color-surface-hover)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border-light)' }}>
-                            <span style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-accent)', textTransform: 'uppercase' }}>Digital Study Summary:</span>
-                            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)', marginTop: '4px', lineHeight: '1.6' }}>
-                              {ch.digitalMaterial}
-                            </p>
-                          </div>
+                          {ch.digitalMaterial && (
+                            <div style={{ padding: 'var(--space-4)', background: 'var(--color-surface-hover)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border-light)' }}>
+                              <span style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-accent)', textTransform: 'uppercase' }}>Digital Study Summary:</span>
+                              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)', marginTop: '4px', lineHeight: '1.6' }}>
+                                {ch.digitalMaterial}
+                              </p>
+                            </div>
+                          )}
 
                           <span style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-text-tertiary)', textTransform: 'uppercase', marginTop: 'var(--space-2)' }}>Key Topic Explanations:</span>
-                          {ch.topics.map((t, idx) => (
+                          {(ch.topics || []).map((t, idx) => (
                             <div 
                               key={idx} 
-                              style={s.topicRow}
+                              className={styles.topicRow}
                               onClick={() => setActiveTopicModal({ chapter: ch, topic: t })}
-                              className="subject-card-hover"
                             >
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
-                                <span style={{ fontWeight: '700', fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)' }}>{t.title}</span>
-                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: '1.5', whitespace: 'pre-line' }}>{t.content}</p>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, minWidth: 0 }}>
+                                <span style={{ fontWeight: '700', fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)', wordBreak: 'break-word' }}>{t.title}</span>
+                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: '1.5', whiteSpace: 'pre-line', wordBreak: 'break-word', margin: 0 }}>{t.content}</p>
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-accent)', fontWeight: '700', fontSize: 'var(--text-xs)', flexShrink: 0, paddingLeft: '12px' }}>
+                              <div className={styles.topicAction}>
                                 <span>Read Full Topic</span>
                                 <Sparkles size={14} />
                               </div>
@@ -1281,18 +730,31 @@ const Notes = () => {
 
           {/* SECTION B: VIDEO TUTORIALS */}
           {subTab === 'videos' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--space-5)' }}>
-              {filteredVideos.length === 0 ? (
+            <div className={styles.cardsGrid}>
+              {isLoadingMaterials ? (
+                <Card style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 'var(--space-8)' }}>
+                  <Clock size={40} color="var(--color-text-tertiary)" style={{ marginBottom: 'var(--space-2)' }} />
+                  <h4>Loading video tutorials...</h4>
+                </Card>
+              ) : filteredVideos.length === 0 ? (
                 <Card style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 'var(--space-8)' }}>
                   <Video size={40} color="var(--color-text-tertiary)" style={{ marginBottom: 'var(--space-2)' }} />
-                  <h4>No video tutorials found for Class {studentClassNum}</h4>
-                  <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>Try adjusting your search query or subject filters.</p>
+                  <h4>No video tutorials found for {classLabel}</h4>
+                  <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>
+                    {loadError || 'No videos have been published for your class yet.'}
+                  </p>
                 </Card>
               ) : (
                 filteredVideos.map(vid => (
-                  <div key={vid.id} style={s.videoCard} className="subject-card-hover">
-                    <div style={{ position: 'relative', width: '100%', height: '180px', overflow: 'hidden' }}>
-                      <img src={vid.thumbnail} alt={vid.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <div key={vid.id} className={styles.videoCard}>
+                    <div className={styles.videoThumbnailWrap}>
+                      {vid.thumbnail ? (
+                        <img src={vid.thumbnail} alt={vid.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <div style={{ width: '100%', height: '100%', background: 'var(--color-surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Video size={32} color="var(--color-text-tertiary)" />
+                        </div>
+                      )}
                       <div style={{ position: 'absolute', inset: 0, background: 'rgba(15, 23, 42, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <button 
                           onClick={() => setPlayingVideo(vid)}
@@ -1301,9 +763,11 @@ const Notes = () => {
                           <Play size={24} fill="white" style={{ marginLeft: '4px' }} />
                         </button>
                       </div>
-                      <span style={{ position: 'absolute', bottom: '10px', right: '10px', background: 'rgba(0, 0, 0, 0.75)', color: 'white', fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px' }}>
-                        {vid.duration}
-                      </span>
+                      {vid.duration && (
+                        <span style={{ position: 'absolute', bottom: '10px', right: '10px', background: 'rgba(0, 0, 0, 0.75)', color: 'white', fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px' }}>
+                          {vid.duration}
+                        </span>
+                      )}
                     </div>
 
                     <div style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1311,13 +775,15 @@ const Notes = () => {
                         <Badge variant="secondary">{vid.subjectName || 'Tutorial'}</Badge>
                         <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)' }}>{vid.views}</span>
                       </div>
-                      <h4 style={{ fontSize: 'var(--text-base)', fontWeight: '700', color: 'var(--color-text-primary)', lineHeight: '1.4' }}>
+                      <h4 style={{ fontSize: 'var(--text-base)', fontWeight: '700', color: 'var(--color-text-primary)', lineHeight: '1.4', margin: 0 }}>
                         {vid.title}
                       </h4>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', marginTop: '4px' }}>
-                        <Info size={14} />
-                        <span>Instructor: {vid.author}</span>
-                      </div>
+                      {vid.author && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', marginTop: '4px' }}>
+                          <Info size={14} />
+                          <span>Instructor: {vid.author}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))
@@ -1327,12 +793,19 @@ const Notes = () => {
 
           {/* SECTION C: EDUCATIONAL PDFS & DOWNLOADS */}
           {subTab === 'downloads' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--space-5)' }}>
-              {filteredDownloads.length === 0 ? (
+            <div className={styles.cardsGrid}>
+              {isLoadingMaterials ? (
+                <Card style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 'var(--space-8)' }}>
+                  <Clock size={40} color="var(--color-text-tertiary)" style={{ marginBottom: 'var(--space-2)' }} />
+                  <h4>Loading resources...</h4>
+                </Card>
+              ) : filteredDownloads.length === 0 ? (
                 <Card style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 'var(--space-8)' }}>
                   <Download size={40} color="var(--color-text-tertiary)" style={{ marginBottom: 'var(--space-2)' }} />
-                  <h4>No downloadable PDFs found for Class {studentClassNum}</h4>
-                  <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>Try searching for a different topic or adding subjects.</p>
+                  <h4>No downloadable PDFs found for {classLabel}</h4>
+                  <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>
+                    {loadError || 'No resources have been published for your class yet.'}
+                  </p>
                 </Card>
               ) : (
                 filteredDownloads.map(dl => {
@@ -1340,21 +813,22 @@ const Notes = () => {
                   return (
                     <div 
                       key={dl.id} 
-                      style={s.downloadCard}
-                      onClick={() => startMockDownload(dl)}
-                      className="subject-card-hover"
+                      className={styles.downloadCard}
+                      onClick={() => startDownload(dl)}
                     >
                       <div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-2)' }}>
                           <Badge variant="primary">{dl.subjectName || dl.fileType}</Badge>
-                          <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)', fontWeight: '600' }}>{dl.fileSize}</span>
+                          {dl.fileSize && <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)', fontWeight: '600' }}>{dl.fileSize}</span>}
                         </div>
                         <h4 style={{ fontSize: 'var(--text-base)', fontWeight: '700', color: 'var(--color-text-primary)', marginBottom: '4px' }}>
                           {dl.title}
                         </h4>
-                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: '1.5' }}>
-                          {dl.description}
-                        </p>
+                        {dl.description && (
+                          <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: '1.5', margin: 0 }}>
+                            {dl.description}
+                          </p>
+                        )}
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1371,7 +845,7 @@ const Notes = () => {
                           loading={isDownloading}
                           onClick={(e) => {
                             e.stopPropagation();
-                            startMockDownload(dl);
+                            startDownload(dl);
                           }}
                           iconLeft={<FileDown size={16} />}
                         >
@@ -1389,7 +863,7 @@ const Notes = () => {
 
       {/* TAB 2: MY PERSONAL NOTES */}
       {primaryTab === 'personal' && (
-        <div style={s.personalNotesGrid}>
+        <div className={styles.personalNotesGrid}>
           {/* Note Editor */}
           <Card style={{ height: 'fit-content' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: '700', marginBottom: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1422,7 +896,8 @@ const Notes = () => {
                     color: 'var(--color-text-primary)',
                     fontFamily: 'inherit',
                     fontSize: 'var(--text-sm)',
-                    outline: 'none'
+                    outline: 'none',
+                    boxSizing: 'border-box'
                   }}
                 />
               </div>
@@ -1442,10 +917,10 @@ const Notes = () => {
               </Card>
             ) : (
               notes.map((note) => (
-                <div key={note.id} style={s.noteCard}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <div>
-                      <h4 style={{ fontSize: 'var(--text-base)', fontWeight: '700', color: 'var(--color-text-primary)' }}>{note.title}</h4>
+                <div key={note.id} className={styles.noteCard}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <h4 style={{ fontSize: 'var(--text-base)', fontWeight: '700', color: 'var(--color-text-primary)', margin: 0, wordBreak: 'break-word' }}>{note.title}</h4>
                       <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
                         <Clock size={12} /> {note.createdAt || 'Just now'}
                       </span>
@@ -1454,12 +929,12 @@ const Notes = () => {
                       variant="ghost" 
                       size="sm" 
                       onClick={() => deleteNote(note.id)}
-                      style={{ color: 'var(--color-error)' }}
+                      style={{ color: 'var(--color-error)', flexShrink: 0 }}
                     >
                       <Trash2 size={16} />
                     </Button>
                   </div>
-                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', lineHeight: '1.5', whitespace: 'pre-line' }}>
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', lineHeight: '1.5', whitespace: 'pre-line', margin: 0, wordBreak: 'break-word' }}>
                     {note.content}
                   </p>
                 </div>
@@ -1471,10 +946,10 @@ const Notes = () => {
 
       {/* Interactive Topic Notes Reader Modal */}
       {activeTopicModal && (
-        <div style={s.modalOverlay} onClick={() => setActiveTopicModal(null)}>
-          <div style={s.modalContent} onClick={(e) => e.stopPropagation()}>
-            <div style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--color-border-light)', background: 'var(--color-bg-alt)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className={styles.modalOverlay} onClick={() => setActiveTopicModal(null)}>
+          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <Badge variant="primary">{activeTopicModal.chapter?.subjectName || 'Syllabus Notes'}</Badge>
                 <span style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-text-tertiary)' }}>
                   {studentBoardStr} Class {studentClassNum}
@@ -1488,12 +963,12 @@ const Notes = () => {
               </button>
             </div>
 
-            <div style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', maxHeight: '80vh', overflowY: 'auto' }}>
+            <div className={styles.modalBody}>
               <div>
                 <span style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-accent)', textTransform: 'uppercase' }}>
                   {activeTopicModal.chapter?.title}
                 </span>
-                <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: '900', color: 'var(--color-text-primary)', marginTop: '4px', fontFamily: 'var(--font-heading)' }}>
+                <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: '900', color: 'var(--color-text-primary)', marginTop: '4px', fontFamily: 'var(--font-heading)', wordBreak: 'break-word' }}>
                   {activeTopicModal.topic?.title || activeTopicModal.chapter?.title}
                 </h3>
               </div>
@@ -1502,7 +977,7 @@ const Notes = () => {
                 <h4 style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-text-primary)', textTransform: 'uppercase', marginBottom: '6px' }}>
                   📖 Chapter Overview & Syllabus Context
                 </h4>
-                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', lineHeight: '1.6' }}>
+                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', lineHeight: '1.6', margin: 0 }}>
                   {activeTopicModal.chapter?.digitalMaterial || activeTopicModal.chapter?.description}
                 </p>
               </div>
@@ -1511,7 +986,7 @@ const Notes = () => {
                 <h4 style={{ fontSize: 'var(--text-sm)', fontWeight: '800', color: 'var(--color-text-primary)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Sparkles size={16} color="var(--color-accent)" /> Detailed Concept & Solution Breakdown
                 </h4>
-                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)', lineHeight: '1.7', whiteSpace: 'pre-line' }}>
+                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)', lineHeight: '1.7', whiteSpace: 'pre-line', margin: 0 }}>
                   {activeTopicModal.topic?.content}
                 </p>
               </div>
@@ -1520,17 +995,17 @@ const Notes = () => {
                 <h4 style={{ fontSize: 'var(--text-xs)', fontWeight: '700', color: 'var(--color-text-primary)', textTransform: 'uppercase', marginBottom: '4px' }}>
                   💡 Exam Strategy & Formula Reminder
                 </h4>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: '1.5' }}>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: '1.5', margin: 0 }}>
                   Revise definitions, solve textbook exercises, and memorize key theorems for your {studentBoardStr} Class {studentClassNum} examinations.
                 </p>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--color-border-light)' }}>
+              <div className={styles.modalFooter}>
                 <Button 
                   variant="secondary" 
                   size="sm"
                   iconLeft={<Download size={16} />}
-                  onClick={() => startMockDownload({ title: `${activeTopicModal.topic?.title || 'Topic'}_Notes`, fileSize: '1.8 MB', fileType: 'PDF Document', subjectName: activeTopicModal.chapter?.subjectName })}
+                  onClick={() => startDownload({ title: `${activeTopicModal.topic?.title || 'Topic'}_Notes`, fileSize: '1.8 MB', fileType: 'PDF Document', subjectName: activeTopicModal.chapter?.subjectName })}
                 >
                   Download Topic PDF
                 </Button>
@@ -1549,16 +1024,16 @@ const Notes = () => {
 
       {/* Video Modal Player */}
       {playingVideo && (
-        <div style={s.modalOverlay} onClick={() => setPlayingVideo(null)}>
-          <div style={s.modalContent} onClick={(e) => e.stopPropagation()}>
-            <div style={{ padding: 'var(--space-4) var(--space-6)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--color-border-light)' }}>
-              <h4 style={{ fontSize: 'var(--text-base)', fontWeight: '700', margin: 0 }}>{playingVideo.title}</h4>
-              <button onClick={() => setPlayingVideo(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-secondary)' }}>
+        <div className={styles.modalOverlay} onClick={() => setPlayingVideo(null)}>
+          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h4 style={{ fontSize: 'var(--text-base)', fontWeight: '700', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{playingVideo.title}</h4>
+              <button onClick={() => setPlayingVideo(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-secondary)', padding: '4px' }}>
                 <X size={20} />
               </button>
             </div>
             
-            <div style={{ padding: '0', background: '#000', height: '360px', position: 'relative' }}>
+            <div className={styles.videoContainer}>
               {playingVideo.videoUrl && (playingVideo.videoUrl.includes('youtube') || playingVideo.videoUrl.includes('youtu.be') || playingVideo.videoUrl.includes('embed')) ? (
                 <iframe
                   key={playingVideo.id}
@@ -1579,9 +1054,9 @@ const Notes = () => {
               )}
             </div>
             
-            <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <Badge variant="primary">{playingVideo.level || `${studentBoardStr} Class ${studentClassNum}`}</Badge>
                   <span style={{ fontSize: '12px', color: 'var(--color-text-tertiary)' }}>Duration: {playingVideo.duration || '10:00'} • {playingVideo.views || 'Standard'}</span>
                 </div>
@@ -1591,8 +1066,8 @@ const Notes = () => {
                   </Button>
                 )}
               </div>
-              <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '800', color: 'var(--color-text-primary)' }}>{playingVideo.title}</h3>
-              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: '1.5' }}>
+              <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '800', color: 'var(--color-text-primary)', margin: 0 }}>{playingVideo.title}</h3>
+              <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: '1.5', margin: 0 }}>
                 This educational video explains fundamental concepts for {studentBoardStr} Class {studentClassNum} led by <b>{playingVideo.author || 'Instructor'}</b>.
               </p>
             </div>
