@@ -139,6 +139,8 @@ export const findMaterialsForScope = async ({ board, classVal, subjectName, chap
   });
 };
 
+const QUESTION_MATERIAL_TYPES = ['worksheets', 'sample papers', 'previous year papers', 'quizzes'];
+
 export const materialToResource = (m) => {
   const mType = String(m.materialType || '').toLowerCase();
   const type = mType === 'videos' ? 'video' : mType === 'external links' ? 'link' : 'pdf';
@@ -147,6 +149,7 @@ export const materialToResource = (m) => {
     _id: m._id,
     title: m.materialTitle,
     type,
+    category: QUESTION_MATERIAL_TYPES.includes(mType) ? 'question' : 'chapter',
     url,
     provider: type === 'video' ? detectVideoProvider(url) : '',
     duration: m.fileSize || '',

@@ -1,7 +1,8 @@
 /**
  * Helpers for chapter/topic study resources (videos and PDFs).
  *
- * A resource is `{ title, type: 'video' | 'pdf', url, provider, duration }`.
+ * A resource is `{ title, type: 'video' | 'pdf', category, url, provider, duration }`.
+ * `category` says which of the chapter's two PDF fields a file belongs to.
  * Both chapters and topics store them in the same `resources[]` array, so one
  * set of helpers serves the admin builder and the student chapter view.
  */
@@ -13,6 +14,12 @@ export const normalizeType = (type) => {
   const t = String(type || '').toLowerCase();
   return RESOURCE_TYPES.includes(t) ? t : 'pdf';
 };
+
+/**
+ * 'chapter' (what the student reads) or 'question' (question banks, PYQs). The server
+ * fills it in for older rows, so nothing is guessed from a title here.
+ */
+export const normalizeCategory = (category) => (category === 'question' ? 'question' : 'chapter');
 
 /** 'youtube' | 'vimeo' | 'external' — used to pick an embed strategy. */
 export const detectProvider = (url) => {
@@ -101,6 +108,7 @@ export const normalizeResource = (raw, index = 0) => {
     id: raw?._id || raw?.id || `res-${index}`,
     title: String(raw?.title || '').trim() || (type === 'video' ? 'Lecture video' : 'Study PDF'),
     type,
+    category: normalizeCategory(raw?.category),
     url,
     provider: raw?.provider || (type === 'video' ? detectProvider(url) : ''),
     duration: String(raw?.duration || '').trim(),
@@ -127,6 +135,7 @@ export const cleanResourcesForSave = (list) =>
       return {
         title: String(r?.title || '').trim() || (type === 'video' ? 'Lecture video' : 'Study PDF'),
         type,
+        category: normalizeCategory(r?.category),
         url,
         provider: type === 'video' ? detectProvider(url) : '',
         duration: String(r?.duration || '').trim(),

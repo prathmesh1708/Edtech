@@ -13,6 +13,15 @@ export const normBoard = (b) => {
   if (s === 'state-tn' || s === 'tn' || s.includes('tamil') || s.includes('tnbse')) return 'tamilnadu';
   if (s === 'state-wb' || s === 'wb' || s.includes('bengal') || s.includes('wbbse')) return 'westbengal';
   if (s === 'state-pb' || s === 'pb' || s.includes('punjab') || s.includes('pseb')) return 'punjab';
+  if (s === 'state-ap' || s === 'ap' || s.includes('andhra') || s.includes('bseap')) return 'andhrapradesh';
+  if (s === 'state-ts' || s === 'ts' || s.includes('telangana') || s.includes('bsets')) return 'telangana';
+  if (s === 'state-kl' || s === 'kl' || s.includes('kerala') || s.includes('kbpe')) return 'kerala';
+  if (s === 'state-od' || s === 'od' || s.includes('odisha') || s.includes('bseodisha')) return 'odisha';
+  if (s === 'state-jh' || s === 'jh' || s.includes('jharkhand') || s.includes('jac')) return 'jharkhand';
+  if (s === 'state-cg' || s === 'cg' || s.includes('chhattisgarh') || s.includes('cgbse')) return 'chhattisgarh';
+  if (s === 'state-hr' || s === 'hr' || s.includes('haryana') || s.includes('bseh')) return 'haryana';
+  if (s === 'state-uk' || s === 'uk' || s.includes('uttarakhand') || s.includes('ubse')) return 'uttarakhand';
+  if (s === 'state-as' || s === 'as' || s.includes('assam') || s.includes('seba')) return 'assam';
   if (s.includes('icse') || s.includes('cisce')) return 'icse';
   if (s.includes('ib') || s.includes('international')) return 'ib';
   if (s.includes('cambridge') || s.includes('cie')) return 'cambridge';
@@ -35,6 +44,15 @@ export const getBoardDisplayName = (b) => {
     case 'tamilnadu': return 'Tamil Nadu Board';
     case 'westbengal': return 'West Bengal Board';
     case 'punjab': return 'Punjab Board';
+    case 'andhrapradesh': return 'Andhra Pradesh Board';
+    case 'telangana': return 'Telangana Board';
+    case 'kerala': return 'Kerala Board';
+    case 'odisha': return 'Odisha Board';
+    case 'jharkhand': return 'Jharkhand Board';
+    case 'chhattisgarh': return 'Chhattisgarh Board';
+    case 'haryana': return 'Haryana Board';
+    case 'uttarakhand': return 'Uttarakhand Board';
+    case 'assam': return 'Assam Board';
     case 'icse': return 'ICSE';
     case 'ib': return 'IB';
     case 'cambridge': return 'Cambridge';
@@ -56,12 +74,21 @@ export const getBoardRegex = (b) => {
     case 'tamilnadu': return /(tn\b|tnbse|tamil|state-tn)/i;
     case 'westbengal': return /(wb\b|wbbse|bengal|state-wb)/i;
     case 'punjab': return /(pb\b|pseb|punjab|state-pb)/i;
+    case 'andhrapradesh': return /(ap\b|bseap|andhra\s*pradesh|state-ap)/i;
+    case 'telangana': return /(ts\b|bsets|telangana|state-ts)/i;
+    case 'kerala': return /(kl\b|kbpe|kerala|state-kl)/i;
+    case 'odisha': return /(od\b|bseodisha|odisha|state-od)/i;
+    case 'jharkhand': return /(jh\b|jac\b|jharkhand|state-jh)/i;
+    case 'chhattisgarh': return /(cg\b|cgbse|chhattisgarh|state-cg)/i;
+    case 'haryana': return /(hr\b|bseh|haryana|state-hr)/i;
+    case 'uttarakhand': return /(uk\b|ubse|uttarakhand|state-uk)/i;
+    case 'assam': return /(as\b|seba|assam|state-as)/i;
     case 'icse': return /(icse|cisce)/i;
     case 'ib': return /(ib\b|international\s*baccalaureate)/i;
     case 'cambridge': return /(cambridge|cie)/i;
     case 'cbse': return /cbse/i;
     case 'state': return /(state|board)/i;
-    default: return new RegExp(escapeRegex(nb), 'i');
+    default: return new RegExp(`^\\s*${escapeRegex(nb)}\\s*$`, 'i');
   }
 };
 

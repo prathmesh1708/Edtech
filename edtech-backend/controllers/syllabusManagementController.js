@@ -142,11 +142,72 @@ export const deleteGlobalSyllabus = async (req, res, next) => {
 // ==========================================
 // 2. BOARD-WISE SYLLABUS MANAGEMENT CONTROLLER
 // ==========================================
+// Canonical board ordering so CBSE, ICSE, IB, Cambridge always lead National/International,
+// followed by State Boards in their standard order.
+const BOARD_TYPE_RANK = { National: 0, International: 1, 'State Board': 2 };
+const CANONICAL_BOARD_ORDER = [
+  'cbse', 'icse', 'ib', 'cambridge',
+  'up board', 'mp board', 'maharashtra board', 'bihar board', 'rajasthan board',
+  'gujarat board', 'karnataka board', 'tamil nadu board', 'west bengal board', 'punjab board',
+  'andhra pradesh board', 'telangana board', 'kerala board', 'odisha board',
+  'jharkhand board', 'chhattisgarh board', 'haryana board', 'uttarakhand board', 'assam board',
+];
+
+const boardSortRank = (doc) => {
+  const typeRank = BOARD_TYPE_RANK[doc.boardType] ?? 1;
+  const idx = CANONICAL_BOARD_ORDER.indexOf(String(doc.boardName || '').trim().toLowerCase());
+  return [typeRank, idx === -1 ? 999 : idx, String(doc.boardName || '').toLowerCase()];
+};
+
+const boardMatchQuery = (boardName, stateCode) => {
+  const candidates = new Set();
+  if (boardName) {
+    const trimmed = String(boardName).trim();
+    candidates.add(trimmed);
+    candidates.add(normBoard(trimmed));
+  }
+  if (stateCode) candidates.add(`state-${String(stateCode).trim().toLowerCase()}`);
+  const exactRegexes = Array.from(candidates)
+    .filter(Boolean)
+    .map((val) => new RegExp(`^\\s*${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i'));
+  return { $or: exactRegexes.map((re) => ({ board: re })) };
+};
+
 export const getBoards = async (req, res, next) => {
   try {
-    const list = await Board.find({ isDeleted: false }).sort({ createdAt: -1 });
+    const [boards, subjectRows, syllabusRows] = await Promise.all([
+      Board.find({ isDeleted: false }).lean(),
+      Subject.find({ isDeleted: false }).select('board').lean(),
+      Syllabus.find({ isDeleted: { $ne: true } }).select('board').lean(),
+    ]);
 
-    res.json(list);
+    const countByNorm = new Map();
+    const bump = (raw) => {
+      const key = normBoard(raw);
+      countByNorm.set(key, (countByNorm.get(key) || 0) + 1);
+    };
+    for (const s of subjectRows) bump(s.board);
+    for (const s of syllabusRows) bump(s.board);
+
+    const enriched = boards
+      .sort((a, b) => {
+        const ra = boardSortRank(a);
+        const rb = boardSortRank(b);
+        if (ra[0] !== rb[0]) return ra[0] - rb[0];
+        if (ra[1] !== rb[1]) return ra[1] - rb[1];
+        return ra[2].localeCompare(rb[2]);
+      })
+      .map((b) => {
+        const key = b.stateCode && b.boardType === 'State Board'
+          ? normBoard(`state-${b.stateCode}`)
+          : normBoard(b.boardName);
+        return {
+          ...b,
+          subjectCount: countByNorm.get(key) || 0,
+        };
+      });
+
+    res.json(enriched);
   } catch (err) {
     next(err);
   }
@@ -159,8 +220,32 @@ export const createBoard = async (req, res, next) => {
       res.status(400);
       throw new Error('Board Name is required');
     }
+    const trimmedName = boardName.trim();
+    const existing = await Board.findOne({
+      boardName: { $regex: new RegExp(`^${trimmedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+    });
+    if (existing) {
+      if (!existing.isDeleted) {
+        return res.status(400).json({ message: `Board "${trimmedName}" already exists.` });
+      }
+      existing.set({
+        boardName: trimmedName,
+        code: code ? code.trim() : '',
+        boardType: boardType || 'National',
+        stateName: stateName ? stateName.trim() : '',
+        stateCode: stateCode ? stateCode.trim() : '',
+        description: description || '',
+        logoUrl: logoUrl || '',
+        status: status || 'Active',
+        assignedSyllabus: assignedSyllabus || null,
+        isDeleted: false,
+      });
+      await existing.save();
+      return res.status(201).json(existing);
+    }
+
     const item = await Board.create({
-      boardName: boardName.trim(),
+      boardName: trimmedName,
       code: code ? code.trim() : '',
       boardType: boardType || 'National',
       stateName: stateName ? stateName.trim() : '',
@@ -183,8 +268,26 @@ export const updateBoard = async (req, res, next) => {
       res.status(404);
       throw new Error('Board not found');
     }
+    const prevName = item.boardName;
+    const prevStateCode = item.stateCode;
     const { boardName, code, boardType, stateName, stateCode, description, logoUrl, status, assignedSyllabus } = req.body;
-    if (boardName) item.boardName = boardName.trim();
+
+    if (boardName !== undefined) {
+      const nextName = String(boardName).trim();
+      if (!nextName) {
+        return res.status(400).json({ message: 'Board Name cannot be empty.' });
+      }
+      if (nextName.toLowerCase() !== prevName.toLowerCase()) {
+        const dup = await Board.findOne({
+          _id: { $ne: item._id },
+          boardName: { $regex: new RegExp(`^${nextName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+        });
+        if (dup) {
+          return res.status(400).json({ message: `Board "${nextName}" already exists.` });
+        }
+      }
+      item.boardName = nextName;
+    }
     if (code !== undefined) item.code = code.trim();
     if (boardType !== undefined) item.boardType = boardType;
     if (stateName !== undefined) item.stateName = stateName.trim();
@@ -195,6 +298,20 @@ export const updateBoard = async (req, res, next) => {
     if (assignedSyllabus !== undefined) item.assignedSyllabus = assignedSyllabus;
 
     const updated = await item.save();
+
+    // Cascade board rename across Subject, Chapter, EducationalMaterial, and Syllabus
+    // so linked records are never orphaned under the old name.
+    if (updated.boardName !== prevName) {
+      const match = boardMatchQuery(prevName, prevStateCode);
+      const nextSlug = normBoard(updated.boardName);
+      await Promise.all([
+        Subject.updateMany(match, { $set: { board: updated.boardName } }),
+        Chapter.updateMany(match, { $set: { board: updated.boardName } }),
+        EducationalMaterial.updateMany(match, { $set: { board: updated.boardName } }),
+        Syllabus.updateMany(match, { $set: { board: nextSlug } }),
+      ]);
+    }
+
     res.json(updated);
   } catch (err) {
     next(err);
@@ -208,9 +325,11 @@ export const deleteBoard = async (req, res, next) => {
       res.status(404);
       throw new Error('Board not found');
     }
+    const match = boardMatchQuery(item.boardName, item.stateCode);
+    const affectedSubjects = await Subject.countDocuments({ isDeleted: false, ...match });
     item.isDeleted = true;
     await item.save();
-    res.json({ message: 'Board removed successfully', id: req.params.id });
+    res.json({ message: 'Board removed successfully', id: req.params.id, affectedSubjects });
   } catch (err) {
     next(err);
   }

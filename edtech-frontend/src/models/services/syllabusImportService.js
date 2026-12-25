@@ -44,7 +44,8 @@ export const createSyllabusImportService = (http) => {
      * One PDF, one chapter. The server reads a title out of the document and
      * falls back to the filename, so no naming logic lives on this side.
      *
-     * @returns {Promise<{title, titleSource, relativePath, importKey, file}>}
+     * @returns {Promise<{title, titleSource, relativePath, importKey, file, category, matchName}>}
+     *   `category` is 'question' for a question bank; `matchName` is the chapter its filename names.
      */
     analyzeFile(file, { relativePath, ordinal, signal }, onProgress) {
       const form = new FormData();
@@ -69,6 +70,10 @@ export const createSyllabusImportService = (http) => {
      * Serial on purpose: a folder is many files and many seconds, and the admin
      * needs to see which one is in flight. A failed file is reported and skipped,
      * never fatal: one unreadable PDF must not cost them the other fourteen.
+     *
+     * A PDF the server recognises as a question bank becomes one of its chapter's
+     * `questions` instead of a topic. Its chapter is the sub-folder it sits in or, in
+     * a flat folder, the chapter whose filename matches.
      *
      * @param {FileList|File[]} fileList
      * @param {{onFileStart?:Function, onFileDone?:Function, signal?:AbortSignal}} [hooks]
@@ -107,34 +112,42 @@ export const createSyllabusImportService = (http) => {
         }
       };
 
-      const chapters = [];
+      const entries = [];
       for (const chapter of plan.chapters) {
         const own = chapter.file ? await read(chapter) : null;
 
-        const topics = [];
+        const questions = [];
+        const studyFiles = [];
         for (const topic of chapter.topics) {
           const result = await read(topic);
-          if (result) topics.push({ name: result.title, file: result.file });
+          if (!result) continue;
+          (result.category === 'question' ? questions : studyFiles).push(result);
         }
 
+        // One study PDF beside question PDFs is the chapter itself, whatever it is named.
+        const loneStudyFile =
+          !chapter.file && questions.length > 0 && studyFiles.length === 1 ? studyFiles.pop() : null;
+        const document = own || loneStudyFile;
+        const topics = studyFiles.map((r) => ({ name: r.title, file: r.file }));
+
         // A chapter whose own PDF failed, with no topics either, has nothing left.
-        if (!own && topics.length === 0 && chapter.file) continue;
+        if (!own && topics.length === 0 && questions.length === 0 && chapter.file) continue;
 
         // A flat folder has no sub-folder to give topics, so the chapter's own
         // document is asked for them: the server scans it and returns page
         // ranges within that file. Sub-folder topics win when both exist — the
         // admin split those files deliberately, and each has its own PDF.
         const inner =
-          topics.length === 0 && own?.topics?.length
-            ? own.topics.map((t) => ({
+          topics.length === 0 && document?.topics?.length
+            ? document.topics.map((t) => ({
                 name: t.name,
                 pageStart: t.pageStart,
                 pageEnd: t.pageEnd,
-                file: own.file
+                file: document.file
               }))
             : topics;
 
-        chapters.push({
+        const entry = {
           // A container chapter has no document of its own for the server to read,
           // so its folder name stands in verbatim and the panel flags it as unread.
           title: own ? own.title : chapter.name,
@@ -142,9 +155,35 @@ export const createSyllabusImportService = (http) => {
           importKey: own ? own.importKey : `folder:${chapter.relativePath || chapter.name}`,
           pageStart: null,
           pageEnd: null,
-          file: own ? own.file : null,
-          topics: inner
+          file: document ? document.file : null,
+          topics: inner,
+          questions: questions.map((r) => ({ title: r.title, file: r.file }))
+        };
+        const isLoose = chapter.topics.length === 0 && String(chapter.relativePath).split('/').length <= 2;
+        entries.push({
+          entry,
+          name: chapter.name,
+          matchName: own?.matchName || '',
+          looseQuestion: isLoose && own?.category === 'question'
         });
+      }
+
+      // A flat folder says nothing about which chapter a question PDF belongs to, so it
+      // goes by name. Without exactly one match it stays visible as its own chapter,
+      // with a warning, rather than being attached to a guess.
+      const chapters = [];
+      for (const item of entries) {
+        if (item.looseQuestion) {
+          const owners = entries.filter((e) => !e.looseQuestion && e.matchName && e.matchName === item.matchName);
+          if (owners.length === 1) {
+            owners[0].entry.questions.push({ title: item.entry.title, file: item.entry.file });
+            continue;
+          }
+          warnings.push(
+            `${item.name} looks like a question PDF, but no single chapter matches its name, so it is listed as its own chapter.`
+          );
+        }
+        chapters.push(item.entry);
       }
 
       return {

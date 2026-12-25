@@ -82,8 +82,9 @@ describe('toFormChapter', () => {
     assert.ok(!('source' in form.topics[0]));
   });
 
-  it('gives a chapter with no topics a starter topic, and accepts string topics', () => {
-    assert.deepEqual(toFormChapter({ title: 'X', topics: [] }).topics, [{ name: 'Topic 1', resources: [] }]);
+  it('invents no topic for a chapter without any, and accepts string topics', () => {
+    assert.deepEqual(toFormChapter({ title: 'X', topics: [] }).topics, []);
+    assert.deepEqual(toFormChapter({ title: 'X' }).topics, []);
     assert.deepEqual(toFormChapter({ title: 'X', topics: ['Only a name'] }).topics, [{ name: 'Only a name', resources: [] }]);
   });
 });
@@ -108,13 +109,11 @@ describe('cleanChaptersForSave', () => {
     assert.ok(!('source' in saved.topics[0]));
   });
 
-  it('trims, supplies a fallback title and topic, and drops blank topic names', () => {
+  it('trims, supplies a fallback title, and drops blank topic names without inventing one', () => {
     const [saved] = cleanChaptersForSave([{ title: '  ', topics: [{ name: '  ' }, { name: ' Kept ' }] }]);
     assert.equal(saved.title, 'Chapter 1: Overview');
     assert.deepEqual(saved.topics.map((t) => t.name), ['Kept']);
-    assert.deepEqual(cleanChaptersForSave([{ title: 'X', topics: [] }])[0].topics, [
-      { name: 'Topic 1', completed: false, resources: [] }
-    ]);
+    assert.deepEqual(cleanChaptersForSave([{ title: 'X', topics: [] }])[0].topics, []);
   });
 });
 
@@ -136,6 +135,17 @@ describe('open-then-save round trip', () => {
     assert.equal(saved.title, stored.title);
     assert.equal(saved.description, stored.description);
     assert.equal(saved.progress, 55);
+  });
+
+  it('keeps each file in its own PDF field, at chapter and topic level', () => {
+    const file = (title, category) => ({ title, type: 'pdf', url: `/${title}.pdf`, category });
+    const [saved] = cleanChaptersForSave([toFormChapter({
+      title: 'Light',
+      resources: [file('a', 'chapter'), file('b', 'question')],
+      topics: [{ name: 'T', resources: [file('c', 'question')] }]
+    })]);
+    assert.deepEqual(saved.resources.map((r) => r.category), ['chapter', 'question']);
+    assert.equal(saved.topics[0].resources[0].category, 'question');
   });
 
   it('leaves a hand-made chapter hand-made, so the import still may not touch it', () => {

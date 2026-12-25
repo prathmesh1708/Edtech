@@ -298,3 +298,50 @@ describe('analyzeFolder topics inside a chapter PDF', () => {
     assert.deepEqual(analysis.chapters[0].topics.map((t) => t.name), ['Conduction']);
   });
 });
+
+describe('analyzeFolder question PDFs', () => {
+  // Stands in for the server, which owns the naming rules.
+  const serve = () => fakeHttp(async (_u, body) => {
+    const path = body.get('relativePath');
+    const name = path.split('/').pop().replace(/\.pdf$/, '');
+    const isQuestion = /questions/i.test(name);
+    return {
+      data: {
+        ...fileReply(name, path).data,
+        category: isQuestion ? 'question' : 'chapter',
+        matchName: name.replace(/ ?questions/i, '').toLowerCase()
+      }
+    };
+  });
+  const analyse = (...paths) => createSyllabusImportService(serve()).analyzeFolder(paths.map(pdf));
+  const titles = (list) => list.map((q) => q.title);
+
+  it("keeps a sub-folder's question PDF out of the topics", async () => {
+    const { chapters } = await analyse('phy/Light/Light.pdf', 'phy/Light/Mirrors.pdf', 'phy/Light/Questions.pdf');
+    assert.equal(chapters.length, 1);
+    assert.equal(chapters[0].file.url, 'http://x/phy/Light/Light.pdf');
+    assert.deepEqual(chapters[0].topics.map((t) => t.name), ['Mirrors']);
+    assert.deepEqual(titles(chapters[0].questions), ['Questions']);
+  });
+
+  it('takes the one other PDF as the chapter PDF, whatever it is called', async () => {
+    const { chapters } = await analyse('phy/Light/notes.pdf', 'phy/Light/Questions.pdf');
+    assert.equal(chapters[0].title, 'Light');
+    assert.equal(chapters[0].file.url, 'http://x/phy/Light/notes.pdf');
+    assert.deepEqual(chapters[0].topics, []);
+    assert.deepEqual(titles(chapters[0].questions), ['Questions']);
+  });
+
+  it('pairs question PDFs with chapters by name in a flat folder', async () => {
+    const { chapters, warnings } = await analyse('phy/Heat Questions.pdf', 'phy/Heat.pdf', 'phy/Light.pdf');
+    assert.deepEqual(titles(chapters), ['Heat', 'Light']);
+    assert.deepEqual(chapters.map((c) => titles(c.questions)), [['Heat Questions'], []]);
+    assert.deepEqual(warnings, []);
+  });
+
+  it('lists an unmatched question PDF as its own chapter and says so', async () => {
+    const { chapters, warnings } = await analyse('phy/Heat.pdf', 'phy/Sound Questions.pdf');
+    assert.deepEqual(titles(chapters), ['Heat', 'Sound Questions']);
+    assert.ok(warnings.some((w) => w.includes('Sound Questions.pdf')));
+  });
+});

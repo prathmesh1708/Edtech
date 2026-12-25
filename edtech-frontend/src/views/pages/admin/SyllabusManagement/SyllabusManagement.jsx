@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Trash2, Edit2, BookOpen, Layers, X, Check, Search, RefreshCw, AlertCircle, Video, FileText, Paperclip, Upload, Loader } from 'lucide-react';
 import { BOARDS, STATE_BOARDS, CLASSES } from '../../../../config/constants';
+import {
+  useManagedBoards,
+  BoardDropdownManager,
+  BoardSelectOptions,
+  boardToOptionValue,
+} from '../../../components/common/BoardManagerBar';
 import syllabusService from '../../../../models/services/syllabusService';
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 import { useToast } from '../../../../views/components/common/Toast/Toast';
@@ -106,25 +112,42 @@ const s = {
   }
 };
 
+/** Identity for a row that is not stored yet, so an upload finds it wherever it has moved to. */
+let newRowCount = 0;
+const newRowId = () => `new-${newRowCount += 1}`;
+
+/** The fields a chapter's own `resources[]` is edited through. Together they cover every row. */
+const CHAPTER_FIELDS = [
+  { key: 'chapter', label: 'Chapter PDF', hint: 'What students read', types: ['pdf'], category: 'chapter' },
+  { key: 'question', label: 'Question PDF', hint: 'Question banks, PYQs, worksheets', types: ['pdf'], category: 'question' },
+  { key: 'video', label: 'Chapter videos', hint: 'Lectures', types: ['video'] }
+];
+
 /**
  * Attach videos and PDFs to a chapter or to a single topic.
  *
- * Both levels use the same `resources[]` shape, so this one editor is rendered
- * twice: once under the chapter description for material that belongs to no
- * single topic (syllabus PDF, one-shot lecture), and once under each topic for
- * the material a student actually studies that topic from.
+ * Both levels use the same `resources[]` shape. A chapter renders one editor per
+ * field in CHAPTER_FIELDS, each showing only its own rows of the shared array; a
+ * topic renders one editor for everything. Rows are addressed by id, never by
+ * position, because a position in one field is not a position in the array.
  */
-const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = false, onError, onUploadStart, onUploadEnd }) => {
-  const label = compact ? 'Attach to topic' : 'Chapter resources';
-  // rowIndex -> upload percent, so each row can show its own progress.
+const ResourceEditor = ({ resources = [], field = null, onAdd, onChange, onRemove, onError, onUploadStart, onUploadEnd }) => {
+  const types = field?.types || ['video', 'pdf'];
+  const rows = field
+    ? resources.filter((r) => types.includes(r.type) && (!field.category || r.category === field.category))
+    : resources;
+  // The rows as they are now, for an upload that finishes long after it started.
+  const latestRows = useRef(rows);
+  useEffect(() => { latestRows.current = rows; });
+  // row id -> upload percent, so each row can show its own progress.
   const [uploading, setUploading] = useState({});
   const fileInputRef = useRef(null);
   // The row a freshly opened file picker belongs to, plus whether that row was
   // created only for this upload (so a cancelled pick does not leave an empty row).
   const pendingRef = useRef(null);
 
-  const openPicker = (rowIndex, type, createdForUpload = false) => {
-    pendingRef.current = { rowIndex, type, createdForUpload };
+  const openPicker = (rowId, type, createdForUpload = false) => {
+    pendingRef.current = { rowId, type, createdForUpload };
     const input = fileInputRef.current;
     if (!input) return;
     input.value = '';
@@ -138,55 +161,62 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
     pendingRef.current = null;
     if (!file || !pending) return;
 
-    const { rowIndex, type, createdForUpload } = pending;
+    const { rowId, type, createdForUpload } = pending;
     if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
       onError?.(`${file.name} is larger than ${MAX_UPLOAD_MB} MB.`);
-      if (createdForUpload) onRemove(rowIndex);
+      if (createdForUpload) onRemove(rowId);
       return;
     }
 
-    setUploading((u) => ({ ...u, [rowIndex]: 0 }));
+    setUploading((u) => ({ ...u, [rowId]: 0 }));
     onUploadStart?.();
     try {
       const res = await uploadResourceFile(file, type, (percent) =>
-        setUploading((u) => ({ ...u, [rowIndex]: percent })));
-      onChange(rowIndex, 'url', res.url);
+        setUploading((u) => ({ ...u, [rowId]: percent })));
+      onChange(rowId, 'url', res.url);
       // Give the row a usable title straight away; the admin can still rename it.
-      if (!resources[rowIndex]?.title) {
-        onChange(rowIndex, 'title', file.name.replace(/\.[^.]+$/, ''));
+      if (!latestRows.current.find((r) => r.id === rowId)?.title) {
+        onChange(rowId, 'title', file.name.replace(/\.[^.]+$/, ''));
       }
     } catch (err) {
       onError?.(err?.response?.data?.message || err?.message || 'Upload failed.');
-      if (createdForUpload) onRemove(rowIndex);
+      if (createdForUpload) onRemove(rowId);
     } finally {
       onUploadEnd?.();
       setUploading((u) => {
         const next = { ...u };
-        delete next[rowIndex];
+        delete next[rowId];
         return next;
       });
     }
   };
 
   /** Add an empty row of `type`, then immediately ask for a file for it. */
-  const addAndUpload = (type) => {
-    const rowIndex = resources.length;
-    onAdd(type);
-    // Let the new row render before the picker's result is applied to it.
-    setTimeout(() => openPicker(rowIndex, type, true), 0);
-  };
+  const addAndUpload = (type) => openPicker(onAdd(type, field?.category), type, true);
 
   return (
-    <div style={{ marginTop: compact ? '4px' : '8px' }}>
-      {resources.length > 0 && (
+    <div
+      role="group"
+      aria-label={field ? field.label : 'Topic resources'}
+      style={field
+        ? { marginBottom: '8px', padding: '8px 10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border-light)', background: 'var(--color-surface)' }
+        : { marginTop: '4px' }}
+    >
+      {field && (
+        <div style={{ fontSize: '12px', fontWeight: '700', marginBottom: '6px' }}>
+          {field.label}
+          <span style={{ fontWeight: '500', fontSize: '11px', color: 'var(--color-text-tertiary)' }}> · {field.hint}</span>
+        </div>
+      )}
+      {rows.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '6px' }}>
-          {resources.map((r, rIdx) => {
+          {rows.map((r) => {
             const isVideo = r.type === 'video';
             // An un-embeddable video link still plays — the student view opens it
             // in a new tab — but the admin should know it will not play inline.
             const notEmbeddable = isVideo && r.url && !toEmbedUrl(r.url);
             return (
-              <div key={rIdx} style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div key={r.id} style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <span
                   title={isVideo ? 'Video lecture' : 'PDF'}
                   style={{
@@ -203,14 +233,14 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
                   type="text"
                   placeholder={isVideo ? 'Lecture title' : 'PDF title'}
                   value={r.title}
-                  onChange={(e) => onChange(rIdx, 'title', e.target.value)}
+                  onChange={(e) => onChange(r.id, 'title', e.target.value)}
                   style={{ ...s.input, padding: '4px 8px', fontSize: '11px', flex: '1 1 130px', minWidth: '110px' }}
                 />
                 <input
                   type="url"
                   placeholder={isVideo ? 'YouTube / Vimeo link' : 'PDF link (https://...)'}
                   value={r.url}
-                  onChange={(e) => onChange(rIdx, 'url', e.target.value)}
+                  onChange={(e) => onChange(r.id, 'url', e.target.value)}
                   style={{
                     ...s.input, padding: '4px 8px', fontSize: '11px', flex: '2 1 200px', minWidth: '150px',
                     borderColor: notEmbeddable ? '#F59E0B' : undefined
@@ -221,13 +251,25 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
                   type="text"
                   placeholder={isVideo ? '12:30' : '8 pages'}
                   value={r.duration}
-                  onChange={(e) => onChange(rIdx, 'duration', e.target.value)}
+                  onChange={(e) => onChange(r.id, 'duration', e.target.value)}
                   style={{ ...s.input, padding: '4px 8px', fontSize: '11px', width: '70px' }}
                 />
-                {uploading[rIdx] === undefined ? (
+                {!field && !isVideo && (
+                  <select
+                    aria-label="Show this PDF to students under"
+                    title="Which section students see this PDF in"
+                    value={r.category}
+                    onChange={(e) => onChange(r.id, 'category', e.target.value)}
+                    style={{ ...s.input, padding: '4px 6px', fontSize: '11px' }}
+                  >
+                    <option value="chapter">Chapter</option>
+                    <option value="question">Question</option>
+                  </select>
+                )}
+                {uploading[r.id] === undefined ? (
                   <button
                     type="button"
-                    onClick={() => openPicker(rIdx, isVideo ? 'video' : 'pdf')}
+                    onClick={() => openPicker(r.id, isVideo ? 'video' : 'pdf')}
                     title={isVideo ? `Upload a video file (max ${MAX_UPLOAD_MB} MB)` : `Upload a PDF file (max ${MAX_UPLOAD_MB} MB)`}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '10px', fontWeight: '600',
@@ -243,13 +285,13 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
                     display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10px',
                     fontWeight: '600', color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap'
                   }}>
-                    <Loader size={11} className="spin" /> {uploading[rIdx]}%
+                    <Loader size={11} className="spin" /> {uploading[r.id]}%
                   </span>
                 )}
                 <button
                   type="button"
-                  onClick={() => onRemove(rIdx)}
-                  disabled={uploading[rIdx] !== undefined}
+                  onClick={() => onRemove(r.id)}
+                  disabled={uploading[r.id] !== undefined}
                   aria-label="Remove resource"
                   style={{ background: 'none', border: 'none', color: '#999', cursor: 'pointer' }}
                 >
@@ -260,41 +302,33 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
           })}
         </div>
       )}
-      <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-        <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-          <Paperclip size={10} /> {label}:
-        </span>
-        <button
-          type="button"
-          onClick={() => onAdd('video')}
-          style={{ fontSize: '11px', color: '#7C5CFC', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-        >
-          <Video size={12} /> Video
-        </button>
-        <button
-          type="button"
-          onClick={() => onAdd('pdf')}
-          style={{ fontSize: '11px', color: '#4F6EF7', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-        >
-          <FileText size={12} /> PDF
-        </button>
-        <span style={{ color: 'var(--color-border-light)' }}>|</span>
-        <button
-          type="button"
-          onClick={() => addAndUpload('pdf')}
-          title={`Upload a PDF from this computer (max ${MAX_UPLOAD_MB} MB)`}
-          style={{ fontSize: '11px', color: '#4F6EF7', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-        >
-          <Upload size={12} /> Upload PDF
-        </button>
-        <button
-          type="button"
-          onClick={() => addAndUpload('video')}
-          title={`Upload a video from this computer (max ${MAX_UPLOAD_MB} MB)`}
-          style={{ fontSize: '11px', color: '#7C5CFC', background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-        >
-          <Upload size={12} /> Upload Video
-        </button>
+      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+        {!field && (
+          <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+            <Paperclip size={10} /> Attach to topic:
+          </span>
+        )}
+        {types.map((type) => {
+          const { name, color, Icon } = type === 'video'
+            ? { name: 'Video', color: '#7C5CFC', Icon: Video }
+            : { name: 'PDF', color: '#4F6EF7', Icon: FileText };
+          const buttonStyle = { fontSize: '11px', color, background: 'none', border: 'none', cursor: 'pointer', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '3px' };
+          return (
+            <React.Fragment key={type}>
+              <button
+                type="button"
+                onClick={() => addAndUpload(type)}
+                title={`Upload a ${name === 'PDF' ? 'PDF' : 'video'} from this computer (max ${MAX_UPLOAD_MB} MB)`}
+                style={buttonStyle}
+              >
+                <Upload size={12} /> Upload {name}
+              </button>
+              <button type="button" onClick={() => onAdd(type, field?.category)} style={buttonStyle}>
+                <Icon size={12} /> Add {name} link
+              </button>
+            </React.Fragment>
+          );
+        })}
         <input
           ref={fileInputRef}
           type="file"
@@ -308,6 +342,7 @@ const ResourceEditor = ({ resources = [], onAdd, onChange, onRemove, compact = f
 
 const SyllabusManagement = () => {
   const { selectedBoard, setSelectedBoard, selectedClass, setSelectedClass, refreshSubjects } = useSyllabusState();
+  const { boards: managedBoards, refreshBoards } = useManagedBoards();
   const [syllabusList, setSyllabusList] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -393,9 +428,8 @@ const SyllabusManagement = () => {
       description: '',
       color: '#4F6EF7',
       status: 'Published',
-      chapters: [
-        { title: 'Chapter 1: Overview & Intro', description: 'Basic fundamentals and core topics', progress: 0, resources: [], topics: [{ name: 'Topic 1.1', resources: [] }] }
-      ]
+      // No starter chapter: students would see it as a real, empty one.
+      chapters: []
     });
     setIsModalOpen(true);
   };
@@ -411,7 +445,7 @@ const SyllabusManagement = () => {
       description: item.description || '',
       color: item.color || '#4F6EF7',
       status: item.status || 'Published',
-      chapters: item.chapters && item.chapters.length > 0 ? item.chapters.map(toFormChapter) : [{ title: 'Chapter 1: Fundamentals', description: '', progress: 0, resources: [], topics: [{ name: 'Topic 1', resources: [] }] }]
+      chapters: (item.chapters || []).map(toFormChapter)
     });
     setIsModalOpen(true);
   };
@@ -497,13 +531,21 @@ const SyllabusManagement = () => {
           description: '',
           progress: 0,
           resources: [],
-          topics: [{ name: 'Topic 1', resources: [] }]
+          topics: []
         }
       ]
     }));
   };
 
+  // An upload is delivered to its chapter and topic by position, so neither may shift under it.
+  const blockedByUpload = () => {
+    if (activeUploadsRef.current === 0) return false;
+    toast?.error?.('A file is still uploading. Wait for it to finish, then remove this.');
+    return true;
+  };
+
   const handleRemoveChapter = (index) => {
+    if (blockedByUpload()) return;
     setFormData(prev => ({
       ...prev,
       chapters: prev.chapters.filter((_, i) => i !== index)
@@ -521,7 +563,8 @@ const SyllabusManagement = () => {
   const handleAddTopic = (chapterIndex) => {
     setFormData(prev => {
       const updated = [...prev.chapters];
-      updated[chapterIndex].topics.push({ name: '', resources: [] });
+      const chapter = updated[chapterIndex];
+      updated[chapterIndex] = { ...chapter, topics: [...chapter.topics, { name: '', resources: [] }] };
       return { ...prev, chapters: updated };
     });
   };
@@ -535,6 +578,7 @@ const SyllabusManagement = () => {
   };
 
   const handleRemoveTopic = (chapterIndex, topicIndex) => {
+    if (blockedByUpload()) return;
     setFormData(prev => {
       const updated = [...prev.chapters];
       updated[chapterIndex].topics = updated[chapterIndex].topics.filter((_, i) => i !== topicIndex);
@@ -563,27 +607,28 @@ const SyllabusManagement = () => {
     return { ...prev, chapters };
   };
 
-  const handleAddResource = (chapterIndex, topicIndex, type) => {
+  const handleAddResource = (chapterIndex, topicIndex, type, category = 'chapter') => {
+    const id = newRowId();
     setFormData(prev => withResources(prev, chapterIndex, topicIndex, (list) => [
       ...list,
-      { title: '', type, url: '', provider: '', duration: '' }
+      { id, title: '', type, category, url: '', provider: '', duration: '' }
     ]));
+    return id;
   };
 
-  const handleResourceChange = (chapterIndex, topicIndex, resourceIndex, field, value) => {
-    setFormData(prev => withResources(prev, chapterIndex, topicIndex, (list) => {
-      const next = [...list];
-      const item = { ...next[resourceIndex], [field]: value };
+  const handleResourceChange = (chapterIndex, topicIndex, resourceId, field, value) => {
+    setFormData(prev => withResources(prev, chapterIndex, topicIndex, (list) => list.map((row) => {
+      if (row.id !== resourceId) return row;
+      const item = { ...row, [field]: value };
       // Keep provider in step with the url so the student view knows how to play it.
       if (field === 'url' && item.type === 'video') item.provider = detectProvider(value);
-      next[resourceIndex] = item;
-      return next;
-    }));
+      return item;
+    })));
   };
 
-  const handleRemoveResource = (chapterIndex, topicIndex, resourceIndex) => {
+  const handleRemoveResource = (chapterIndex, topicIndex, resourceId) => {
     setFormData(prev => withResources(prev, chapterIndex, topicIndex,
-      (list) => list.filter((_, i) => i !== resourceIndex)));
+      (list) => list.filter((row) => row.id !== resourceId)));
   };
 
   const handleSubmit = async (e) => {
@@ -676,26 +721,15 @@ const SyllabusManagement = () => {
 
       {/* Filter Bar */}
       <div style={s.filterRow}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--color-text-tertiary)', fontWeight: '700' }}>Select Board</span>
-            <select
-              style={s.select}
-              value={selectedBoard}
-              onChange={(e) => setSelectedBoard(e.target.value)}
-            >
-              <optgroup label="National & International">
-                {BOARDS.filter(b => b.id !== 'state').map(b => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </optgroup>
-              <optgroup label="State Boards (UP, MP, Maharashtra, Bihar, etc.)">
-                {STATE_BOARDS.map(sb => (
-                  <option key={sb.id} value={sb.id}>{sb.name} ({sb.state})</option>
-                ))}
-              </optgroup>
-            </select>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <BoardDropdownManager
+            label="Select Board"
+            boards={managedBoards}
+            value={selectedBoard}
+            onChange={(val) => setSelectedBoard(val)}
+            onBoardsChanged={refreshBoards}
+            selectStyle={s.select}
+          />
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--color-text-tertiary)', fontWeight: '700' }}>Select Class</span>
@@ -812,16 +846,22 @@ const SyllabusManagement = () => {
                     value={formData.board}
                     onChange={(e) => setFormData({ ...formData, board: e.target.value })}
                   >
-                    <optgroup label="State Boards (UP, MP, Maharashtra, Bihar, etc.)">
-                      {STATE_BOARDS.map(sb => (
-                        <option key={sb.id} value={sb.id}>{sb.name} ({sb.state})</option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="National & International">
-                      {BOARDS.filter(b => b.id !== 'state').map(b => (
-                        <option key={b.id} value={b.id}>{b.name}</option>
-                      ))}
-                    </optgroup>
+                    {managedBoards.length > 0 ? (
+                      <BoardSelectOptions boards={managedBoards} />
+                    ) : (
+                      <>
+                        <optgroup label="National & International">
+                          {BOARDS.filter(b => b.id !== 'state').map(b => (
+                            <option key={b.id} value={b.id}>{b.name}</option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="State Boards">
+                          {STATE_BOARDS.map(sb => (
+                            <option key={sb.id} value={sb.id}>{sb.name} ({sb.state})</option>
+                          ))}
+                        </optgroup>
+                      </>
+                    )}
                   </select>
                 </div>
 
@@ -994,6 +1034,14 @@ const SyllabusManagement = () => {
                   />
                 )}
 
+                {formData.chapters.length === 0 && !importAnalysis && (
+                  <p style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
+                    {editingId
+                      ? 'No chapters yet. Use Add Chapter, or Import chapters to fill them from PDFs.'
+                      : 'No chapters yet. Add one now, or save the subject first and then import chapters from PDFs.'}
+                  </p>
+                )}
+
                 {formData.chapters.map((ch, chIdx) => (
                   <div key={chIdx} style={s.chapterBox}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
@@ -1004,15 +1052,14 @@ const SyllabusManagement = () => {
                         onChange={(e) => handleChapterChange(chIdx, 'title', e.target.value)}
                         style={{ ...s.input, width: '100%', fontWeight: '600' }}
                       />
-                      {formData.chapters.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveChapter(chIdx)}
-                          style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        aria-label="Remove chapter"
+                        onClick={() => handleRemoveChapter(chIdx)}
+                        style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
                     </div>
 
                     <input
@@ -1023,16 +1070,20 @@ const SyllabusManagement = () => {
                       style={{ ...s.input, width: '100%', fontSize: '12px', marginBottom: '8px' }}
                     />
 
-                    {/* Chapter-wide material: syllabus PDF, one-shot lecture, question papers */}
-                    <ResourceEditor
-                      resources={ch.resources || []}
-                      onAdd={(type) => handleAddResource(chIdx, null, type)}
-                      onChange={(rIdx, field, value) => handleResourceChange(chIdx, null, rIdx, field, value)}
-                      onRemove={(rIdx) => handleRemoveResource(chIdx, null, rIdx)}
-                      onError={(msg) => toast?.error?.(msg)}
-                      onUploadStart={() => { activeUploadsRef.current += 1; }}
-                      onUploadEnd={() => { activeUploadsRef.current -= 1; }}
-                    />
+                    {/* Chapter-wide material, one box per kind */}
+                    {CHAPTER_FIELDS.map((field) => (
+                      <ResourceEditor
+                        key={field.key}
+                        field={field}
+                        resources={ch.resources || []}
+                        onAdd={(type, category) => handleAddResource(chIdx, null, type, category)}
+                        onChange={(id, name, value) => handleResourceChange(chIdx, null, id, name, value)}
+                        onRemove={(id) => handleRemoveResource(chIdx, null, id)}
+                        onError={(msg) => toast?.error?.(msg)}
+                        onUploadStart={() => { activeUploadsRef.current += 1; }}
+                        onUploadEnd={() => { activeUploadsRef.current -= 1; }}
+                      />
+                    ))}
 
                     {/* Topics Sub-list */}
                     <div style={{ marginLeft: '12px' }}>
@@ -1047,26 +1098,24 @@ const SyllabusManagement = () => {
                               onChange={(e) => handleTopicChange(chIdx, tIdx, e.target.value)}
                               style={{ ...s.input, padding: '4px 8px', fontSize: '12px', flex: 1 }}
                             />
-                            {ch.topics.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveTopic(chIdx, tIdx)}
-                                style={{ background: 'none', border: 'none', color: '#999', cursor: 'pointer' }}
-                              >
-                                <X size={14} />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              aria-label="Remove topic"
+                              onClick={() => handleRemoveTopic(chIdx, tIdx)}
+                              style={{ background: 'none', border: 'none', color: '#999', cursor: 'pointer' }}
+                            >
+                              <X size={14} />
+                            </button>
                           </div>
                           {/* What the student actually studies this topic from */}
                           <ResourceEditor
-                            compact
                             resources={t.resources || []}
                             onAdd={(type) => handleAddResource(chIdx, tIdx, type)}
-                            onChange={(rIdx, field, value) => handleResourceChange(chIdx, tIdx, rIdx, field, value)}
-                            onRemove={(rIdx) => handleRemoveResource(chIdx, tIdx, rIdx)}
+                            onChange={(id, name, value) => handleResourceChange(chIdx, tIdx, id, name, value)}
+                            onRemove={(id) => handleRemoveResource(chIdx, tIdx, id)}
                             onError={(msg) => toast?.error?.(msg)}
-                      onUploadStart={() => { activeUploadsRef.current += 1; }}
-                      onUploadEnd={() => { activeUploadsRef.current -= 1; }}
+                            onUploadStart={() => { activeUploadsRef.current += 1; }}
+                            onUploadEnd={() => { activeUploadsRef.current -= 1; }}
                           />
                         </div>
                       ))}

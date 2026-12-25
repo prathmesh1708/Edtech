@@ -310,6 +310,7 @@ test('applyImport builds a new chapter to the imported shape', () => {
   assert.deepEqual(importedPdf(fresh), {
     title: 'Carbon Compounds (pages 63–90)',
     type: 'pdf',
+    category: 'chapter',
     url: file.url,
     provider: '',
     duration: '28 pages',
@@ -656,4 +657,97 @@ test('applyImport: a container chapter is idempotent across re-imports', () => {
   const first = applyImport([], analysis, {}, );
   const second = applyImport(first, analysis, { now: new Date('2027-06-06') });
   assert.deepEqual(second, first, 'a repeat import of the same folder must not drift');
+});
+
+/* ── Question PDFs ─────────────────────────────────────────────────────────── */
+
+const question = (title, n) => ({ title, file: ownFile(n, 6) });
+const lightWithQuestions = (n = 'q') => ({
+  ...FOLDER,
+  chapters: [folderChapter('Light', 'light', { questions: [question('Important Questions and PYQs', n)] })],
+});
+const files = (chapter) => chapter.resources.map((r) => [r.category, r.title, r.url.split('/').pop()]);
+
+test('applyImport: a chapter keeps its chapter PDF and question PDF apart', () => {
+  const [chapter] = applyImport([], lightWithQuestions(), {});
+  assert.deepEqual(files(chapter), [
+    ['chapter', 'Light', 'own-light.pdf'],
+    ['question', 'Important Questions and PYQs', 'own-q.pdf'],
+  ]);
+  assert.deepEqual(chapter.topics, []);
+});
+
+test('applyImport: importing the same folder twice changes nothing', () => {
+  const first = applyImport([], lightWithQuestions(), {});
+  assert.deepEqual(applyImport(first, lightWithQuestions(), { now: new Date('2027-06-06') }), first);
+});
+
+test('applyImport: a re-import without the question PDF does not delete it', () => {
+  const first = applyImport([], lightWithQuestions(), {});
+  const [chapter] = applyImport(first, { ...FOLDER, chapters: [folderChapter('Light', 'light')] }, {});
+  assert.equal(chapter.resources.length, 2);
+});
+
+test('applyImport: a corrected question PDF replaces the old one and keeps its title and _id', () => {
+  const first = applyImport([], lightWithQuestions(), {});
+  Object.assign(first[0].resources[1], { _id: 'r-q' });
+  const [chapter] = applyImport(first, lightWithQuestions('q2'), {});
+  assert.deepEqual(files(chapter)[1], ['question', 'Important Questions and PYQs', 'own-q2.pdf']);
+  assert.equal(chapter.resources[1]._id, 'r-q');
+  assert.equal(chapter.resources.length, 2);
+});
+
+test('applyImport: two question PDFs with the same title both stay, on re-import too', () => {
+  const two = {
+    ...FOLDER,
+    chapters: [folderChapter('Light', 'light', { questions: [question('PYQs', 'a'), question('PYQs', 'b')] })],
+  };
+  const first = applyImport([], two, {});
+  assert.equal(first[0].resources.length, 3);
+  assert.deepEqual(applyImport(first, two, {}), first);
+});
+
+test('applyImport: a question PDF the admin added by hand is never replaced', () => {
+  const first = applyImport([], { ...FOLDER, chapters: [folderChapter('Light', 'light')] }, {});
+  const mine = {
+    title: 'Important Questions and PYQs', type: 'pdf', category: 'question', url: 'mine.pdf', source: { kind: '', importKey: '' },
+  };
+  first[0].resources.push(mine);
+  const [chapter] = applyImport(first, lightWithQuestions(), {});
+  assert.equal(chapter.resources[1], mine);
+  assert.equal(chapter.resources.length, 3);
+});
+
+test('applyImport: a chapter PDF titled like a question paper is refreshed, not duplicated', () => {
+  const pyqs = { ...FOLDER, chapters: [folderChapter('PYQs 2024', 'pyq')] };
+  const first = applyImport([], pyqs, {});
+  delete first[0].resources[0].category; // as stored before the field existed
+  assert.equal(applyImport(first, pyqs, {})[0].resources.length, 1);
+});
+
+test('applyImport: a question topic from an older import becomes the question PDF', () => {
+  const asTopic = {
+    ...FOLDER,
+    chapters: [folderChapter('Light', 'light', { topics: [{ name: 'Important Questions and PYQs', file: ownFile('old') }] })],
+  };
+  const old = applyImport([], asTopic, {});
+  const [chapter] = applyImport(old, lightWithQuestions(), {});
+  assert.deepEqual(chapter.topics, []);
+  assert.deepEqual(files(chapter)[1], ['question', 'Important Questions and PYQs', 'own-q.pdf']);
+  assert.equal(chapter.resources.length, 2);
+
+  // The admin can still insist on a topic, and that has to be stable as well.
+  assert.deepEqual(applyImport(old, asTopic, {}), old);
+});
+
+test('the untouched starter chapter gives way to imported chapters, and only then', () => {
+  const starter = {
+    _id: 's', title: 'Chapter 1: Overview & Intro', description: 'Basic fundamentals and core topics',
+    progress: 0, resources: [], topics: [{ name: 'Topic 1.1', completed: false, resources: [] }],
+  };
+  assert.deepEqual(classifyImport([starter], lightWithQuestions()).placeholders, [starter]);
+  assert.deepEqual(applyImport([starter], lightWithQuestions(), {}).map((c) => c.title), ['Light']);
+  assert.deepEqual(applyImport([starter], { ...FOLDER, chapters: [] }, {}), [starter]);
+  const edited = { ...starter, description: 'My notes' };
+  assert.equal(applyImport([edited], lightWithQuestions(), {})[0], edited);
 });

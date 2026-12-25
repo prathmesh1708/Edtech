@@ -5,7 +5,9 @@ import {
   topicsToText,
   topicsFromText,
   rangeProblem,
-  buildEditedAnalysis
+  buildEditedAnalysis,
+  movableFiles,
+  applyChapterEdit
 } from './syllabusImportUtils.js';
 
 describe('describeSource', () => {
@@ -71,6 +73,41 @@ describe('buildEditedAnalysis', () => {
   });
   it('passes chapters through unchanged when there are no edits', () => {
     assert.deepEqual(buildEditedAnalysis(analysis, {}, new Set()).chapters, analysis.chapters);
+  });
+});
+
+describe('moving a file between topic and question PDF', () => {
+  const file = (n) => ({ url: `http://x/${n}.pdf`, fileHash: `h-${n}`, filename: `${n}.pdf` });
+  const chapter = {
+    title: 'Light', importKey: 'k', pageStart: null, pageEnd: null, file: file('light'),
+    topics: [
+      { name: 'Inner section', pageStart: 2, pageEnd: 4, file: file('light') },
+      { name: 'Extra set', file: file('extra') }
+    ],
+    questions: [{ title: 'PYQs', file: file('pyq') }]
+  };
+
+  it('offers only files that are not the chapter PDF', () => {
+    assert.deepEqual(movableFiles(chapter).map((f) => [f.name, f.role]), [['Extra set', 'topic'], ['PYQs', 'question']]);
+  });
+
+  it('moves both ways, keeps the files, and leaves the input alone', () => {
+    const before = structuredClone(chapter);
+    const out = applyChapterEdit(chapter, {
+      topicsText: 'Inner section\nExtra set',
+      roles: { 'http://x/extra.pdf': 'question', 'http://x/pyq.pdf': 'topic' }
+    });
+    assert.deepEqual(out.topics.map((t) => [t.name, t.file.url]), [
+      ['Inner section', 'http://x/light.pdf'], ['PYQs', 'http://x/pyq.pdf']
+    ]);
+    assert.deepEqual(out.questions, [{ title: 'Extra set', file: file('extra') }]);
+    assert.deepEqual(chapter, before);
+  });
+
+  it('changes nothing when the picked role is the detected one', () => {
+    const out = applyChapterEdit(chapter, { roles: { 'http://x/pyq.pdf': 'question' } });
+    assert.deepEqual(out.questions, chapter.questions);
+    assert.equal(out.topics, chapter.topics);
   });
 });
 

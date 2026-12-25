@@ -19,6 +19,9 @@ import { normalizeResources, cleanResourcesForSave } from './resourceUtils.js';
  * topic is still recognised as import-owned (and hand-made ones as untouchable)
  * after the next Save. It is spread as-is rather than rebuilt field by field: the
  * import owns its shape, and a copy here would be a third place to forget a field.
+ *
+ * A chapter with no topics stays that way: an invented "Topic 1" would be shown to
+ * students as if it were real.
  */
 export const toFormChapter = (ch) => ({
   ...(ch._id ? { _id: ch._id } : {}),
@@ -27,16 +30,14 @@ export const toFormChapter = (ch) => ({
   progress: ch.progress || 0,
   ...(ch.source ? { source: ch.source } : {}),
   resources: normalizeResources(ch.resources),
-  topics: ch.topics && ch.topics.length > 0
-    ? ch.topics.map(t => (typeof t === 'string'
+  topics: (ch.topics || []).map(t => (typeof t === 'string'
         ? { name: t, resources: [] }
         : { ...(t._id ? { _id: t._id } : {}), name: t.name, completed: Boolean(t.completed), ...(t.source ? { source: t.source } : {}), resources: normalizeResources(t.resources) }))
-    : [{ name: 'Topic 1', resources: [] }]
 });
 
 /**
  * Form chapters -> the `chapters[]` the save sends. Trims, supplies a fallback
- * title and topic, drops blank topic names, and keeps every `_id` and `source`.
+ * title, drops blank topic names, and keeps every `_id` and `source`.
  */
 export const cleanChaptersForSave = (chapters) =>
   (chapters || []).map((ch, i) => ({
@@ -51,7 +52,4 @@ export const cleanChaptersForSave = (chapters) =>
         ? { name: t.trim(), completed: false, resources: [] }
         : { ...(t?._id ? { _id: t._id } : {}), ...(t?.source ? { source: t.source } : {}), name: (t?.name || '').trim(), completed: Boolean(t?.completed), resources: cleanResourcesForSave(t?.resources) })
       .filter(t => t.name.length > 0)
-  })).map(ch => ({
-    ...ch,
-    topics: ch.topics.length > 0 ? ch.topics : [{ name: 'Topic 1', completed: false, resources: [] }]
   }));

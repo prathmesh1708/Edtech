@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { RESOURCE_CATEGORIES, defaultCategory } from '../utils/resourceCategory.js';
 
 // One attachment on a chapter or a topic. A single typed array (rather than
 // separate videos[]/pdfs[]) so new kinds — notes, links, quizzes — can be added
@@ -7,6 +8,13 @@ const resourceSchema = new mongoose.Schema({
   title: { type: String, required: true },
   // Legacy rows were saved with 'PDF', so values are normalised lowercase on read.
   type: { type: String, default: 'pdf' },
+  // Which of the chapter's two PDF fields the file belongs to. The default also fills in
+  // rows stored before this field existed, whenever they are read as documents.
+  category: {
+    type: String,
+    enum: RESOURCE_CATEGORIES,
+    default() { return defaultCategory(this); },
+  },
   url: { type: String, default: '' },
   // Derived from the url for videos: 'youtube' | 'vimeo' | 'external'.
   provider: { type: String, default: '' },

@@ -90,3 +90,23 @@ test('lists chapter files then topic files, each once, without videos, links or 
   assert.deepEqual(files.map((f) => [f.title, f.topicName]), [['Chapter 3', ''], ['Worksheet', 'A Farm']]);
   assert.deepEqual(collectChapterDownloads(null), []);
 });
+
+test('says which section each file belongs to, and keeps a file added to both fields in both', () => {
+  const files = collectChapterDownloads({
+    resources: [
+      { title: 'Light', type: 'pdf', category: 'chapter', url: 'https://x.org/light.pdf' },
+      { title: 'PYQs', type: 'pdf', category: 'question', url: 'https://x.org/pyq.pdf' },
+      { title: 'Light again', type: 'pdf', category: 'question', url: 'https://x.org/light.pdf' },
+      { title: 'PYQs repeated', type: 'pdf', category: 'question', url: 'https://x.org/pyq.pdf' },
+      { title: 'No category', type: 'pdf', url: 'https://x.org/old.pdf' }
+    ],
+    topics: [{ name: 'T', resources: [
+      { title: 'Slice', type: 'pdf', category: 'question', url: 'https://x.org/light.pdf', pageStart: 3 },
+      { title: 'Topic questions', type: 'pdf', category: 'question', url: 'https://x.org/t.pdf' }
+    ] }]
+  });
+  assert.deepEqual(files.map((f) => [f.category, f.title]), [
+    ['chapter', 'Light'], ['question', 'PYQs'], ['question', 'Light again'],
+    ['chapter', 'No category'], ['question', 'Topic questions']
+  ]);
+});

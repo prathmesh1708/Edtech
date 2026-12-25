@@ -22,6 +22,12 @@ const s = {
     border: '1px solid var(--color-border-light)',
     marginBottom: 'var(--space-8)'
   },
+  // Without topics the file sections take the whole width, side by side when they fit.
+  wideSections: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+    columnGap: 'var(--space-6)'
+  },
   topicRow: {
     display: 'flex',
     alignItems: 'center',
@@ -150,6 +156,12 @@ const DownloadRow = ({ file }) => {
   );
 };
 
+/** The two PDF sections, in the order a student needs them. */
+const FILE_SECTIONS = [
+  { category: 'chapter', title: 'Chapter', empty: 'No chapter PDF has been uploaded yet.' },
+  { category: 'question', title: 'Questions', empty: 'No question PDF has been uploaded yet.' }
+];
+
 const SkeletonLine = ({ width = '100%', height = 14 }) => (
   <div style={{
     width,
@@ -191,7 +203,7 @@ const ChapterView = () => {
               resources: normalizeResources(t.resources)
             })));
             setDownloads(collectChapterDownloads(res.data));
-            // Files have their own card; this one is for the videos and web links.
+            // Files have their own two cards; this one is for the videos and web links.
             setChapterResources(normalizeResources(
               (res.data.resources || []).filter((r) =>
                 ['video', 'link'].includes(String(r.type || '').toLowerCase()) && isSafeUrl(r.url))
@@ -217,6 +229,7 @@ const ChapterView = () => {
     setTopics(prev => prev.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
   };
 
+  const hasTopics = !loading && topics.length > 0;
   const activeTitle = chapter?.chapterName || location.state?.chapterName || 'Chapter Study & Practice Notes';
   const activeDesc = chapter?.description || 'Explore core concepts, step-by-step solved examples, and practice sheets.';
   const activeSubject = chapter?.subject || location.state?.subjectName || 'General Syllabus';
@@ -259,84 +272,73 @@ const ChapterView = () => {
         )}
       </div>
 
-      <div style={s.grid} className="responsive-grid-2-1">
-        {/* Left Side: Topic Flow */}
-        <Card style={{ padding: 0 }}>
-          <div style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid var(--color-border-light)' }}>
-            <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700' }}>Topic-wise Learning Flow</h3>
-          </div>
-          <div>
-            {loading && [0, 1, 2, 3].map((i) => (
-              <div key={`sk-${i}`} style={{ ...s.topicRow, cursor: 'default' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', width: '100%' }}>
-                  <SkeletonLine width="20px" height={20} />
-                  <SkeletonLine width={`${55 + i * 7}%`} />
-                </div>
-              </div>
-            ))}
-            {!loading && topics.length === 0 && (
-              <div style={{ padding: 'var(--space-6)', fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
-                No topics have been added to this chapter yet.
-              </div>
-            )}
-            {!loading && topics.map((topic, index) => (
-              <div
-                key={topic.id}
-                style={{ ...s.topicRow, alignItems: 'flex-start', flexDirection: 'column', gap: 'var(--space-2)' }}
-                onClick={() => toggleTopic(topic.id)}
-                className="subject-card-hover"
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 'var(--space-3)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                    {topic.completed ? (
-                      <CheckCircle2 size={20} color="var(--color-success)" />
-                    ) : (
-                      <Circle size={20} color="var(--color-text-tertiary)" />
-                    )}
-                    <span style={{
-                      fontSize: 'var(--text-sm)',
-                      fontWeight: '500',
-                      color: topic.completed ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)',
-                      textDecoration: topic.completed ? 'line-through' : 'none'
-                    }}>
-                      {index + 1}. {topic.name}
-                    </span>
+      <div style={s.grid} className={hasTopics ? 'responsive-grid-2-1' : undefined}>
+        {/* Left Side: Topic Flow, only for a chapter that has topics */}
+        {hasTopics && (
+          <Card style={{ padding: 0 }}>
+            <div style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid var(--color-border-light)' }}>
+              <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700' }}>Topic-wise Learning Flow</h3>
+            </div>
+            <div>
+              {topics.map((topic, index) => (
+                <div
+                  key={topic.id}
+                  style={{ ...s.topicRow, alignItems: 'flex-start', flexDirection: 'column', gap: 'var(--space-2)' }}
+                  onClick={() => toggleTopic(topic.id)}
+                  className="subject-card-hover"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 'var(--space-3)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                      {topic.completed ? (
+                        <CheckCircle2 size={20} color="var(--color-success)" />
+                      ) : (
+                        <Circle size={20} color="var(--color-text-tertiary)" />
+                      )}
+                      <span style={{
+                        fontSize: 'var(--text-sm)',
+                        fontWeight: '500',
+                        color: topic.completed ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)',
+                        textDecoration: topic.completed ? 'line-through' : 'none'
+                      }}>
+                        {index + 1}. {topic.name}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(ROUTES.AI_CHAT, {
+                          state: {
+                            subject: activeSubject,
+                            context: { chapterId, chapterName: activeTitle, topic: topic.name },
+                            prefill: `Explain "${topic.name}" step by step`,
+                          },
+                        });
+                      }}
+                      title={`Ask AI about ${topic.name}`}
+                      aria-label={`Ask AI about ${topic.name}`}
+                      style={{ display: 'flex', alignItems: 'center', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-accent)', padding: '4px' }}
+                    >
+                      <Sparkles size={16} />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigate(ROUTES.AI_CHAT, {
-                        state: {
-                          subject: activeSubject,
-                          context: { chapterId, chapterName: activeTitle, topic: topic.name },
-                          prefill: `Explain "${topic.name}" step by step`,
-                        },
-                      });
-                    }}
-                    title={`Ask AI about ${topic.name}`}
-                    aria-label={`Ask AI about ${topic.name}`}
-                    style={{ display: 'flex', alignItems: 'center', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-accent)', padding: '4px' }}
-                  >
-                    <Sparkles size={16} />
-                  </button>
-                </div>
 
-                {/* Study material attached to this topic */}
-                {topic.resources.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', paddingLeft: '36px' }}>
-                    {topic.resources.map((r) => (
-                      <ResourceChip key={r.id} resource={r} onPlay={setActiveVideo} />
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </Card>
+                  {/* Study material attached to this topic */}
+                  {topic.resources.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', paddingLeft: '36px' }}>
+                      {topic.resources.map((r) => (
+                        <ResourceChip key={r.id} resource={r} onPlay={setActiveVideo} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
 
         {/* Right Side: Chapter Study Resources */}
-        <div>
+        <div style={hasTopics ? undefined : s.wideSections}>
           {chapterResources.length > 0 && (
             <div style={s.sidebarCard}>
               <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>Chapter Resources</h3>
@@ -348,18 +350,21 @@ const ChapterView = () => {
             </div>
           )}
 
-          <div style={s.sidebarCard}>
-            <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>Downloadable Resources</h3>
-            {loading && <SkeletonLine height={48} />}
-            {!loading && downloads.map((file) => <DownloadRow key={file.id} file={file} />)}
-            {!loading && downloads.length === 0 && (
-              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
-                {loadFailed
-                  ? 'Could not load this chapter’s files. Please refresh the page.'
-                  : 'No PDF has been uploaded for this chapter yet.'}
-              </p>
-            )}
-          </div>
+          {FILE_SECTIONS.map(({ category, title, empty }) => {
+            const files = downloads.filter((file) => file.category === category);
+            return (
+              <section key={category} style={s.sidebarCard} aria-label={title}>
+                <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>{title}</h3>
+                {loading && <SkeletonLine height={48} />}
+                {!loading && files.map((file) => <DownloadRow key={file.id} file={file} />)}
+                {!loading && files.length === 0 && (
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+                    {loadFailed ? 'Could not load these files. Please refresh the page.' : empty}
+                  </p>
+                )}
+              </section>
+            );
+          })}
         </div>
       </div>
 

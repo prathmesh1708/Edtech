@@ -5,6 +5,8 @@ import {
   describeSource,
   rangeProblem,
   topicsToText,
+  movableFiles,
+  applyChapterEdit,
   buildEditedAnalysis
 } from '../../../../utils/syllabusImportUtils';
 
@@ -135,6 +137,7 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
 
   const renderEditor = (ch, canRename) => {
     const key = ch.importKey;
+    const files = movableFiles(ch);
     const problem = problemFor(ch);
     return (
       <div style={s.editor}>
@@ -172,10 +175,24 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
         <textarea
           style={{ ...s.input, minHeight: '70px', resize: 'vertical' }}
           aria-label="Topics, one per line"
-          value={edits[key]?.topicsText ?? topicsToText(ch.topics)}
+          value={edits[key]?.topicsText ?? topicsToText(applyChapterEdit(ch, edits[key]).topics)}
           onChange={(e) => setEdit(key, { topicsText: e.target.value })}
         />
         <span style={s.note}>One topic per line.</span>
+        {files.map((f) => (
+          <label key={f.file.url} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+            <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{f.file.filename || f.name}</span>
+            <select
+              style={s.input}
+              aria-label={`Use ${f.file.filename || f.name} as`}
+              value={edits[key]?.roles?.[f.file.url] ?? f.role}
+              onChange={(e) => setEdit(key, { roles: { ...edits[key]?.roles, [f.file.url]: e.target.value } })}
+            >
+              <option value="question">Question PDF</option>
+              <option value="topic">Topic PDF</option>
+            </select>
+          </label>
+        ))}
         {problem && <span style={s.problem}>{problem}</span>}
       </div>
     );
@@ -185,6 +202,8 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
     const included = !excluded.has(ch.importKey);
     const open = openEditor === ch.importKey;
     const problem = included && problemFor(ch);
+    const edited = applyChapterEdit(ch, edits[ch.importKey]);
+    const questionCount = edited.questions?.length || 0;
     return (
       <div key={ch.importKey} style={s.row}>
         <div style={s.rowTop}>
@@ -195,7 +214,8 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
           <span style={s.rowTitle}>{value(ch, 'title')}</span>
           <span style={s.meta}>
             {value(ch, 'pageStart') != null && `pp. ${value(ch, 'pageStart')}–${value(ch, 'pageEnd')} · `}
-            {plural((edits[ch.importKey]?.topicsText === undefined ? ch.topics.length : edits[ch.importKey].topicsText.split('\n').filter((l) => l.trim()).length), 'topic')}
+            {plural(edited.topics.length, 'topic')}
+            {questionCount > 0 && ` · ${plural(questionCount, 'question PDF')}`}
             {ch.titleSource === 'filename' && ' · title from the filename'}
           </span>
           <button
@@ -285,6 +305,18 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
             <div key={ch._id || ch.title} style={s.row}><span style={s.rowTitle}>{ch.title}</span></div>
           ))}
 
+          {c.placeholders?.length > 0 && (
+            <>
+              <div style={s.bucketHead}>EMPTY STARTER CHAPTER — removed ({c.placeholders.length})</div>
+              {c.placeholders.map((ch) => (
+                <div key={ch._id || ch.title} style={s.row}>
+                  <span style={s.rowTitle}>{ch.title}</span>
+                  <div style={s.note}>It has no content. The imported chapters replace it.</div>
+                </div>
+              ))}
+            </>
+          )}
+
           {c.skippedHandMade.length > 0 && (
             <>
               <div style={s.bucketHead}>NOT ADDED — you already have a chapter with this title ({c.skippedHandMade.length})</div>
@@ -292,8 +324,8 @@ const ImportFromPdfPanel = ({ syllabusId, chapters, analysis, onApply, onCancel 
                 <div key={k.incoming.importKey} style={s.row}>
                   <span style={s.rowTitle}>{k.existing.title}</span>
                   <div style={s.note}>
-                    Your chapter kept its own content. The PDF&apos;s chapter &ldquo;{k.incoming.title}&rdquo; (pp. {k.incoming.pageStart}–{k.incoming.pageEnd}) was not attached to it.
-                    To link those pages, rename your chapter and import again.
+                    Your chapter kept its own content. The PDF&apos;s chapter &ldquo;{k.incoming.title}&rdquo; {k.incoming.pageStart != null && `(pp. ${k.incoming.pageStart}–${k.incoming.pageEnd}) `}was not attached to it.
+                    To add it, rename your chapter and import again.
                   </div>
                 </div>
               ))}

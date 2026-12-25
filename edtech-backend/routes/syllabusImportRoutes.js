@@ -7,6 +7,7 @@ import { pdfOnlyUpload, publicUrl, UPLOAD_DIR } from './uploadRoutes.js';
 import { detectStructure, readChapterTitle, PdfReadError } from '../services/pdfStructureService.js';
 import { classifyImport, applyImport } from '../utils/syllabusImportMerge.js';
 import { buildImportKey, cleanFilenameTitle } from '../utils/chapterStructure.js';
+import { categoryForImportedFile, chapterMatchName } from '../utils/resourceCategory.js';
 import Syllabus from '../models/Syllabus.js';
 import Subject from '../models/Subject.js';
 import mongoose from 'mongoose';
@@ -142,6 +143,7 @@ export function createSyllabusImportRouter({ detect = detectStructure, readTitle
         // fall back to its filename and tell the panel the title was not read.
         const title = read.title || cleanFilenameTitle(req.file.originalname);
         const titleSource = read.title ? read.titleSource : 'filename';
+        const relativePath = String(req.body?.relativePath || req.file.originalname);
 
         return res.json({
           title,
@@ -151,7 +153,10 @@ export function createSyllabusImportRouter({ detect = detectStructure, readTitle
           // valid slice for the resource the merge builds.
           topics: read.topics || [],
           topicsSource: read.topicsSource || '',
-          relativePath: String(req.body?.relativePath || req.file.originalname),
+          relativePath,
+          // Chapter PDF or question PDF, and the chapter name to pair a question PDF by.
+          category: categoryForImportedFile({ relativePath, title }),
+          matchName: chapterMatchName(req.file.originalname),
           importKey: buildImportKey(fileHash, title, 0),
           file: {
             url: publicUrl(req, req.file.filename),
@@ -197,6 +202,14 @@ export function createSyllabusImportRouter({ detect = detectStructure, readTitle
       if (badFile) {
         return res.status(400).json({
           message: `The file for "${badFile.title || 'a chapter'}" needs a url and a fileHash.`
+        });
+      }
+      const badQuestions = analysis.chapters.find(
+        (c) => c?.questions != null && !(Array.isArray(c.questions) && c.questions.every((q) => wellFormed(q?.file)))
+      );
+      if (badQuestions) {
+        return res.status(400).json({
+          message: `A question PDF for "${badQuestions.title || 'a chapter'}" needs a url and a fileHash.`
         });
       }
       const slicedWithoutFile = analysis.chapters.find(

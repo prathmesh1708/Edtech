@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Search, Plus, Edit2, Trash2, X, Clock, BookOpen, Layers, CheckCircle, ListOrdered } from 'lucide-react';
 import { useToast } from '../../../../../src/views/components/common/Toast/Toast';
 import syllabusManagementService from '../../../../../src/models/services/syllabusManagementService';
-import { STATE_BOARDS } from '../../../../../src/config/constants';
+import { useManagedBoards, BoardSelectOptions } from '../../../../../src/views/components/common/BoardManagerBar';
 import styles from './SyllabusContentManagement.module.css';
 
 const ChapterManagement = () => {
   const toast = useToast();
+  const { boards: managedBoards } = useManagedBoards();
   const [chapters, setChapters] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -222,17 +223,7 @@ const ChapterManagement = () => {
               onChange={(e) => setSelectedBoard(e.target.value)}
             >
               <option value="All">All Boards</option>
-              <optgroup label="State Boards">
-                {STATE_BOARDS.map(sb => (
-                  <option key={sb.id} value={sb.name}>{sb.name} ({sb.state})</option>
-                ))}
-              </optgroup>
-              <optgroup label="National & International">
-                <option value="CBSE">CBSE</option>
-                <option value="ICSE">ICSE</option>
-                <option value="IB">IB</option>
-                <option value="Cambridge">Cambridge</option>
-              </optgroup>
+              <BoardSelectOptions boards={managedBoards} valueMode="name" />
             </select>
           </div>
         </div>
@@ -351,17 +342,7 @@ const ChapterManagement = () => {
                         onChange={(e) => setFormData({ ...formData, board: e.target.value })}
                       >
                         <option value="">Select board</option>
-                        <optgroup label="State Boards">
-                          {STATE_BOARDS.map(sb => (
-                            <option key={sb.id} value={sb.name}>{sb.name} ({sb.state})</option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="National & International">
-                          <option value="CBSE">CBSE</option>
-                          <option value="ICSE">ICSE</option>
-                          <option value="IB">IB</option>
-                          <option value="Cambridge">Cambridge</option>
-                        </optgroup>
+                        <BoardSelectOptions boards={managedBoards} valueMode="name" legacyValue={formData.board} />
                       </select>
                       <select 
                         className={styles.formSelect}

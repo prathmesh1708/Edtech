@@ -1,4 +1,6 @@
 import { buildImportKey, buildMatchKey } from './chapterStructure.js';
+import { categoryOf } from './resourceCategory.js';
+import { isStarterChapter, liftQuestionTopics } from './chapterCleanup.js';
 
 /*
  * The no-overwrite guarantee of the PDF chapter import, as pure functions over
@@ -36,6 +38,14 @@ import { buildImportKey, buildMatchKey } from './chapterStructure.js';
  *     update" (see `updateChapter`) means the stored title drifts away from the
  *     PDF's, so title matching alone would report the admin's chapter as gone
  *     and append a duplicate next to it on the very next re-import.
+ * 10. A chapter's question PDFs are separate from its one chapter PDF. Each incoming
+ *     question file refreshes its own earlier copy or is appended; none is ever
+ *     dropped, and refreshing the chapter PDF never touches them.
+ *
+ * Two deliberate exceptions, both for leftovers of older versions of this app and both
+ * defined narrowly in chapterCleanup.js: the untouched starter chapter the admin form
+ * used to add is dropped once real chapters arrive (to 1; reported in `placeholders`),
+ * and an import-owned topic that only held a question PDF becomes a question PDF (to 4).
  *
  * Matching therefore pairs on the stored `source.importKey` first — re-importing
  * the same file produces a byte-identical key, which survives a rename (9) — and
@@ -75,6 +85,7 @@ function buildImportResource(title, incoming, file) {
   return {
     title: sliced ? `${title} (pages ${pageStart}–${pageEnd})` : title,
     type: 'pdf',
+    category: 'chapter',
     url: file.url,
     provider: '',
     duration: Number.isInteger(pages) ? `${pages} pages` : '',
@@ -153,7 +164,9 @@ function mergeTopics(existingTopics, incomingTopics, ctx) {
     const ownFile = ownFileOf(match);
     merged.push({
       ...topic,
-      resources: mergeResources(topic.resources, buildImportResource(topic.name, match ?? {}, ownFile)),
+      resources: mergeResources(topic.resources, buildImportResource(topic.name, match ?? {}, ownFile), {
+        keepCategory: true,
+      }),
       source: importSource({
         importKey: buildImportKey((ownFile ?? ctx.file)?.fileHash ?? '', topic.name, nextOrdinal(key)),
         file: ownFile ?? ctx.file,
@@ -191,8 +204,11 @@ function mergeTopics(existingTopics, incomingTopics, ctx) {
  * other resource exactly where it was. A second import-owned resource would be
  * a leftover from an older run of this same code and is dropped rather than
  * accumulated; hand-added resources are never candidates for either.
+ *
+ * `isCandidate` narrows which import-owned rows count as that pointer. `keepCategory`
+ * preserves a category the admin set on a topic's file.
  */
-function mergeResources(existingResources, refreshed) {
+function mergeResources(existingResources, refreshed, { isCandidate = () => true, keepCategory = false } = {}) {
   // Nothing to point at: keep every existing resource exactly as it is rather
   // than dropping the import-owned one for a replacement that does not exist.
   if (!refreshed) return [...(existingResources || [])];
@@ -200,19 +216,70 @@ function mergeResources(existingResources, refreshed) {
   const merged = [];
   let replaced = false;
   for (const resource of existingResources || []) {
-    if (!isImported(resource)) {
+    if (!isImported(resource) || !isCandidate(resource)) {
       merged.push(resource);
       continue;
     }
     if (replaced) continue;
-    merged.push({ ...resource, ...refreshed });
+    merged.push({
+      ...resource,
+      ...refreshed,
+      category: (keepCategory && resource.category) || refreshed.category,
+    });
     replaced = true;
   }
   if (!replaced) merged.push(refreshed);
   return merged;
 }
 
-function updateChapter(existing, incoming, ctx) {
+/*
+ * Refreshes or appends the chapter's question PDFs. Each incoming file pairs with its
+ * earlier copy by importKey (the same file) and then by title (a corrected file), in two
+ * passes so a title match cannot take a row another file owns by key. The stored title
+ * wins, as it does for chapters. Existing question PDFs that pair with nothing stay.
+ */
+function mergeQuestions(resources, questions) {
+  const merged = [...resources];
+  const taken = new Set();
+  const find = (matches) =>
+    merged.findIndex((r, i) => !taken.has(i) && isImported(r) && categoryOf(r) === 'question' && matches(r));
+
+  const incoming = (questions || [])
+    .filter((q) => q?.file?.url)
+    .map((q) => {
+      const title = String(q.title || '').trim() || 'Questions';
+      return {
+        ...buildImportResource(title, { importKey: buildImportKey(q.file.fileHash ?? '', title) }, q.file),
+        category: 'question',
+      };
+    });
+  const refresh = (at, resource) => {
+    taken.add(at);
+    merged[at] = { ...merged[at], ...resource, title: merged[at].title || resource.title };
+  };
+
+  const unpaired = incoming.filter((resource) => {
+    const at = find((r) => r.source.importKey === resource.source.importKey);
+    if (at >= 0) refresh(at, resource);
+    return at < 0;
+  });
+  for (const resource of unpaired) {
+    const at = find((r) => buildMatchKey(r.title) === buildMatchKey(resource.title));
+    if (at >= 0) refresh(at, resource);
+    else taken.add(merged.push(resource) - 1);
+  }
+  return merged;
+}
+
+function updateChapter(stored, incoming, ctx) {
+  // A topic the admin chose to keep as a topic in this import is not moved.
+  const incomingTopics = new Set((incoming.topics || []).map((t) => buildMatchKey(t.name)));
+  const existing = liftQuestionTopics(stored, { keep: (t) => incomingTopics.has(buildMatchKey(t.name)) });
+  // The chapter PDF is recognised by the chapter's own key even when its title reads
+  // like a question paper; every other question PDF is left to mergeQuestions.
+  const ownKey = existing.source?.importKey;
+  const isChapterPdf = (r) => categoryOf(r) !== 'question' || (!!ownKey && r.source.importKey === ownKey);
+
   // The existing title wins: it may be an admin's tidied version of the detected one,
   // and the match key is identical either way.
   const title = existing.title;
@@ -220,7 +287,12 @@ function updateChapter(existing, incoming, ctx) {
     ...existing,
     description: existing.description ? existing.description : incoming.description || '',
     topics: mergeTopics(existing.topics, incoming.topics, ctx),
-    resources: mergeResources(existing.resources, buildImportResource(title, incoming, incoming.file ?? ctx.file)),
+    resources: mergeQuestions(
+      mergeResources(existing.resources, buildImportResource(title, incoming, incoming.file ?? ctx.file), {
+        isCandidate: isChapterPdf,
+      }),
+      incoming.questions
+    ),
     source: importSource({
       importKey: incoming.importKey,
       file: incoming.file ?? ctx.file,
@@ -238,7 +310,10 @@ function createChapter(incoming, ctx) {
     description: incoming.description || '',
     progress: 0,
     topics: mergeTopics([], incoming.topics, ctx),
-    resources: [buildImportResource(incoming.title, incoming, incoming.file ?? ctx.file)].filter(Boolean),
+    resources: mergeQuestions(
+      [buildImportResource(incoming.title, incoming, incoming.file ?? ctx.file)].filter(Boolean),
+      incoming.questions
+    ),
     source: importSource({
       importKey: incoming.importKey,
       file: incoming.file ?? ctx.file,
@@ -251,7 +326,7 @@ function createChapter(incoming, ctx) {
 
 /*
  * Sorts every existing chapter and every detected chapter into exactly one of
- * five buckets, without changing anything. This is what the review screen shows
+ * six buckets, without changing anything. This is what the review screen shows
  * the admin before they commit to an import.
  *
  * `updates[].keptResourceCount` is how many of the existing chapter's resources
@@ -265,9 +340,13 @@ function createChapter(incoming, ctx) {
  * your own chapter 'Metals and Non-metals'; the PDF's pages were not attached."
  * Without this the admin sees a chapter silently miss out and concludes the
  * import is broken.
+ *
+ * `placeholders[]` holds untouched starter chapters, which `applyImport` drops when it
+ * adds or updates at least one real chapter.
  */
 export function classifyImport(existingChapters, analysis) {
   const untouched = [];
+  const placeholders = [];
   // Queues per match key: a book may repeat a title, and the second detected copy
   // must pair with the second existing copy instead of fusing into the first.
   const available = new Map();
@@ -281,6 +360,10 @@ export function classifyImport(existingChapters, analysis) {
   const availableByImportKey = new Map();
 
   for (const chapter of existingChapters || []) {
+    if (isStarterChapter(chapter)) {
+      placeholders.push(chapter);
+      continue;
+    }
     const key = buildMatchKey(chapter.title);
     // Strict: only `'pdf-import'` is ours. A hand-made chapter, a legacy row with no
     // `source` at all, or one carrying some future kind we do not recognise all land in
@@ -360,7 +443,7 @@ export function classifyImport(existingChapters, analysis) {
   const matched = new Set(updates.map((u) => u.existing));
   const missing = (existingChapters || []).filter((c) => isImported(c) && !matched.has(c));
 
-  return { newChapters, updates, missing, untouched, skippedHandMade };
+  return { newChapters, updates, missing, untouched, skippedHandMade, placeholders };
 }
 
 /*
@@ -376,7 +459,9 @@ export function classifyImport(existingChapters, analysis) {
  */
 export function applyImport(existingChapters, analysis, { file, removeMissingKeys = [], now = new Date() } = {}) {
   const ctx = { file, detectedBy: analysis?.detectedBy || '', now };
-  const { updates, missing, newChapters } = classifyImport(existingChapters, analysis);
+  const { updates, missing, newChapters, placeholders } = classifyImport(existingChapters, analysis);
+  // Never leaves a subject with nothing: the starter goes only when something replaces it.
+  const dropped = new Set(updates.length + newChapters.length > 0 ? placeholders : []);
 
   const incomingFor = new Map(updates.map((u) => [u.existing, u.incoming]));
   const missingSet = new Set(missing);
@@ -384,6 +469,7 @@ export function applyImport(existingChapters, analysis, { file, removeMissingKey
 
   const merged = [];
   for (const chapter of existingChapters || []) {
+    if (dropped.has(chapter)) continue;
     const incoming = incomingFor.get(chapter);
     if (incoming) {
       merged.push(updateChapter(chapter, incoming, ctx));

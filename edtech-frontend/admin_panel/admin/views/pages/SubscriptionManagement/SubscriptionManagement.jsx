@@ -84,7 +84,11 @@ const SubscriptionManagement = () => {
           setSubscriptions(res.data.map(normalizeSubRow));
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error(err?.response?.data?.message || 'Failed to load subscriptions from server.', 'Load Error');
+        }
+      });
     studentService
       .getStudentsAdmin()
       .then((res) => {
@@ -92,7 +96,11 @@ const SubscriptionManagement = () => {
           setStudents(res.data);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error(err?.response?.data?.message || 'Failed to load students from server.', 'Load Error');
+        }
+      });
     subscriptionService
       .getPlans({ all: true })
       .then((res) => {
@@ -100,7 +108,11 @@ const SubscriptionManagement = () => {
           setPlans(res.data.map((p) => ({ ...p, id: p._id || p.id })));
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error(err?.response?.data?.message || 'Failed to load subscription plans from server.', 'Load Error');
+        }
+      });
     subscriptionService
       .getSubjectPricing()
       .then((res) => {
@@ -114,7 +126,11 @@ const SubscriptionManagement = () => {
           }
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error(err?.response?.data?.message || 'Failed to load billing settings from server.', 'Load Error');
+        }
+      });
     return () => {
       cancelled = true;
     };

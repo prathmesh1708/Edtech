@@ -75,24 +75,54 @@ export const rangeProblem = (pageStart, pageEnd, pageCount) => {
   return '';
 };
 
+/** Files the admin can move between "topic" and "question PDF"; the chapter's own PDF is not one. */
+export const movableFiles = (ch) => [
+  ...(ch.topics || [])
+    .filter((t) => t.file?.url && t.file.url !== ch.file?.url && t.pageStart == null)
+    .map((t) => ({ name: t.name, file: t.file, role: 'topic' })),
+  ...(ch.questions || []).map((q) => ({ name: q.title, file: q.file, role: 'question' }))
+];
+
+/**
+ * A detected chapter with the admin's edits applied. `edit` is
+ * `{ title, pageStart, pageEnd, topicsText, roles }`, where `roles` maps a file url to
+ * the 'topic' or 'question' the admin picked for it.
+ */
+export const applyChapterEdit = (ch, edit) => {
+  if (!edit) return ch;
+  const edited = {
+    ...ch,
+    title: edit.title ?? ch.title,
+    pageStart: edit.pageStart ?? ch.pageStart,
+    pageEnd: edit.pageEnd ?? ch.pageEnd,
+    topics: edit.topicsText === undefined ? ch.topics : topicsFromText(edit.topicsText, ch.topics)
+  };
+  const moved = movableFiles(ch).filter((f) => (edit.roles?.[f.file.url] ?? f.role) !== f.role);
+  if (!moved.length) return edited;
+
+  const movedUrls = new Set(moved.map((f) => f.file.url));
+  const to = (role) => moved.filter((f) => f.role !== role);
+  return {
+    ...edited,
+    topics: [
+      ...edited.topics.filter((t) => !movedUrls.has(t.file?.url)),
+      ...to('topic').map((f) => ({ name: f.name, file: f.file }))
+    ],
+    questions: [
+      ...(ch.questions || []).filter((q) => !movedUrls.has(q.file.url)),
+      ...to('question').map((f) => ({ title: f.name, file: f.file }))
+    ]
+  };
+};
+
 /**
  * The analysis to send back to preview-merge: unticked chapters removed, the
  * admin's edits applied, everything else (including `file`) passed through.
- * `edits` is keyed by chapter importKey: `{ title, pageStart, pageEnd, topicsText }`.
+ * `edits` is keyed by chapter importKey; see `applyChapterEdit` for one entry's shape.
  */
 export const buildEditedAnalysis = (analysis, edits, excludedKeys) => ({
   ...analysis,
   chapters: analysis.chapters
     .filter((ch) => !excludedKeys.has(ch.importKey))
-    .map((ch) => {
-      const e = edits[ch.importKey];
-      if (!e) return ch;
-      return {
-        ...ch,
-        title: e.title ?? ch.title,
-        pageStart: e.pageStart ?? ch.pageStart,
-        pageEnd: e.pageEnd ?? ch.pageEnd,
-        topics: e.topicsText === undefined ? ch.topics : topicsFromText(e.topicsText, ch.topics)
-      };
-    })
+    .map((ch) => applyChapterEdit(ch, edits[ch.importKey]))
 });

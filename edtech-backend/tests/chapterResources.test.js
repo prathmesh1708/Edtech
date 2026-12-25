@@ -146,6 +146,32 @@ describe('persisting resources through POST /api/syllabus', () => {
     assert.equal(resources[0].duration, '20:00');
   });
 
+  it('stores the category, fills it in when missing, and rejects an unknown one', async () => {
+    const body = payload();
+    body.chapters[0].resources = [
+      { ...CHAPTER_PDF, title: 'Notes on asking questions', category: 'chapter' },
+      { ...CHAPTER_PDF, title: 'Set A', category: 'question' },
+      { ...CHAPTER_PDF, title: 'Important Questions' },
+      CHAPTER_PDF
+    ];
+    const created = await send('POST', '/api/syllabus', body, adminToken);
+    assert.equal(created.status, 201);
+    const raw = await Syllabus.collection.findOne({ _id: created.body._id });
+    assert.deepEqual(raw.chapters[0].resources.map((r) => r.category), ['chapter', 'question', 'question', 'chapter']);
+
+    body.chapters[0].resources = [{ ...CHAPTER_PDF, category: 'homework' }];
+    assert.notEqual((await send('POST', '/api/syllabus', body, adminToken)).status, 201);
+  });
+
+  it('accepts a subject with no chapters and a chapter with no topics', async () => {
+    const empty = await send('POST', '/api/syllabus', payload({ chapters: [] }), adminToken);
+    assert.equal(empty.status, 201);
+    assert.deepEqual(empty.body.chapters, []);
+    const bare = await send('PUT', `/api/syllabus/${empty.body._id}`, payload({ chapters: [{ title: 'Light', topics: [] }] }), adminToken);
+    assert.equal(bare.status, 200);
+    assert.deepEqual(bare.body.chapters[0].topics, []);
+  });
+
   it('defaults type to pdf when the admin sends none', async () => {
     const body = payload();
     body.chapters[0].topics[0].resources = [{ title: 'Untyped', url: 'https://x.test/a.pdf' }];
@@ -185,6 +211,22 @@ describe('GET /api/syllabus-management/chapters/:id', () => {
     // student view can map over it without a guard.
     assert.ok(Array.isArray(second.resources));
     assert.equal(second.resources.length, 0);
+  });
+
+  it('tells the student page which files are question PDFs, for older rows too', async () => {
+    const chapterId = new mongoose.Types.ObjectId();
+    await Syllabus.collection.insertOne({
+      _id: 'sys-old-import', board: 'cbse', class: '12', subjectName: 'Physics',
+      chapters: [{
+        _id: chapterId,
+        title: 'Wave Optics',
+        resources: [{ title: 'Wave Optics', type: 'pdf', url: '/a.pdf' }],
+        topics: [{ name: 'Important Questions and PYQs', resources: [{ title: 'Important Questions and PYQs', type: 'pdf', url: '/q.pdf' }] }]
+      }]
+    });
+    const res = await send('GET', `/api/syllabus-management/chapters/${chapterId}`, undefined, adminToken);
+    assert.equal(res.body.resources[0].category, 'chapter');
+    assert.equal(res.body.topics[0].resources[0].category, 'question');
   });
 
   it('still carries the topic id and completion flag', async () => {

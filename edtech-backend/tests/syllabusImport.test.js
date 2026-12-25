@@ -383,6 +383,16 @@ describe('analyze-file (one chapter per PDF)', () => {
     assert.equal(res.body.file.filename, '01-real-numbers.pdf');
   });
 
+  it('says whether the file is a chapter or its questions, and which chapter it names', async () => {
+    const send = (name) => uploadFile(realUrl, readFixture, { name, relativePath: `physics/${name}` });
+    const readFixture = await empty();
+    const chapter = await send('04-wave-optics.pdf');
+    const questions = await send('04-wave-optics-important-questions.pdf');
+    assert.equal(chapter.body.category, 'chapter');
+    assert.equal(questions.body.category, 'question');
+    assert.equal(questions.body.matchName, chapter.body.matchName);
+  });
+
   it('falls back to the filename when the PDF yields no title', async () => {
     const res = await uploadFile(realUrl, await empty(), { name: '04-revision-notes.pdf' });
     assert.equal(res.status, 200);
