@@ -6,7 +6,9 @@
 /* Layout Shell */
 .page {
   min-height: 100vh;
+  width: 100%;
   display: flex;
+  overflow-x: hidden;
   background-color: var(--surface-page);
   color: var(--text-primary);
   font-family: var(--font-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
@@ -14,6 +16,7 @@
 
 .leftColumn {
   flex: 1;
+  min-width: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -201,6 +204,8 @@
   position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
+  min-width: 0;
   height: 44px;
   border-radius: 9px;
   border: 1px solid var(--border);
@@ -235,6 +240,7 @@
   border-right: 1px solid var(--border);
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   height: 100%;
   user-select: none;
   background-color: var(--surface-subtle);
@@ -244,6 +250,8 @@
 
 .input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   height: 100%;
   border: none;
   background: transparent;
@@ -263,6 +271,8 @@
 
 .select {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   height: 100%;
   border: none;
   background: transparent;
@@ -287,6 +297,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .checkIcon {
@@ -380,6 +391,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 12px 14px;
   border-radius: 9px;
   background-color: var(--surface-subtle);
@@ -791,13 +804,39 @@
 /* ==============================================================
    Responsive Queries
    ============================================================== */
+@media (max-width: 1023px) {
+  .proofPanel {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .mobileFeatureList {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .header {
     padding: 0 16px;
   }
 
   .formSection {
-    padding: 24px 20px 80px;
+    align-items: flex-start;
+    padding: 20px 16px calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .formWrapper {
+    min-height: auto;
+    max-width: 100%;
+  }
+
+  .heading {
+    font-size: 20px;
+  }
+
+  .subheading {
+    margin-bottom: 20px;
   }
 
   .input,
@@ -814,7 +853,8 @@
     bottom: 0;
     left: 0;
     right: 0;
-    padding: 12px 20px;
+    margin-top: 0;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
     background-color: var(--surface-page);
     border-top: 1px solid var(--border);
     z-index: 30;
