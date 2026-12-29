@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Circle, Download, Sparkles, Play, FileText, X, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Download, Play, FileText, X, ExternalLink } from 'lucide-react';
 import { ROUTES } from '../../../../config/routes';
 import AskAIButton from '../../../components/common/AskAIButton/AskAIButton';
-import Card from '../../../components/common/Card/Card';
 import Badge from '../../../components/common/Badge/Badge';
 import { normalizeResources, toEmbedUrl, isSafeUrl } from '../../../../utils/resourceUtils';
 import { resourceOpenUrl, resourceDownloadUrl, collectChapterDownloads } from '../../../../utils/resourceLinks';
@@ -11,9 +10,6 @@ import syllabusManagementService from '../../../../models/services/syllabusManag
 import { useSyllabusState } from '../../../../models/context/SyllabusContext';
 
 const s = {
-  grid: {
-    width: '100%'
-  },
   header: {
     background: 'var(--color-surface)',
     borderRadius: 'var(--radius-2xl)',
@@ -22,19 +18,11 @@ const s = {
     border: '1px solid var(--color-border-light)',
     marginBottom: 'var(--space-8)'
   },
-  // Without topics the file sections take the whole width, side by side when they fit.
+  // The file sections take the whole width, side by side when they fit.
   wideSections: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
     columnGap: 'var(--space-6)'
-  },
-  topicRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 'var(--space-4)',
-    borderBottom: '1px solid var(--color-border-light)',
-    cursor: 'pointer'
   },
   resourceChip: {
     display: 'inline-flex',
@@ -179,7 +167,6 @@ const ChapterView = () => {
   const { subscriptionLoading } = useSyllabusState();
   const [chapter, setChapter] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [topics, setTopics] = useState([]);
   const [chapterResources, setChapterResources] = useState([]);
   const [downloads, setDownloads] = useState([]);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -196,18 +183,14 @@ const ChapterView = () => {
           const res = await syllabusManagementService.getChapterById(chapterId);
           if (res.data) {
             setChapter(res.data);
-            setTopics((res.data.topics || []).map((t, idx) => ({
-              id: t.id || t._id || `t-${idx}`,
-              name: t.name || t.title || `Topic ${idx + 1}`,
-              completed: !!t.completed,
-              resources: normalizeResources(t.resources)
-            })));
             setDownloads(collectChapterDownloads(res.data));
-            // Files have their own two cards; this one is for the videos and web links.
-            setChapterResources(normalizeResources(
-              (res.data.resources || []).filter((r) =>
-                ['video', 'link'].includes(String(r.type || '').toLowerCase()) && isSafeUrl(r.url))
-            ));
+            // Files have their own two cards; this one is for the videos and web links,
+            // from the chapter and from its topics alike (topics are no longer listed).
+            const media = [
+              ...(res.data.resources || []),
+              ...(res.data.topics || []).flatMap((t) => t?.resources || [])
+            ].filter((r) => ['video', 'link'].includes(String(r.type || '').toLowerCase()) && isSafeUrl(r.url));
+            setChapterResources(normalizeResources(media));
           }
         }
       } catch (err) {
@@ -225,11 +208,6 @@ const ChapterView = () => {
     fetchChapterData();
   }, [chapterId, subscriptionLoading, navigate]);
 
-  const toggleTopic = (id) => {
-    setTopics(prev => prev.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
-  };
-
-  const hasTopics = !loading && topics.length > 0;
   const activeTitle = chapter?.chapterName || location.state?.chapterName || 'Chapter Study & Practice Notes';
   const activeDesc = chapter?.description || 'Explore core concepts, step-by-step solved examples, and practice sheets.';
   const activeSubject = chapter?.subject || location.state?.subjectName || 'General Syllabus';
@@ -272,100 +250,34 @@ const ChapterView = () => {
         )}
       </div>
 
-      <div style={s.grid} className={hasTopics ? 'responsive-grid-2-1' : undefined}>
-        {/* Left Side: Topic Flow, only for a chapter that has topics */}
-        {hasTopics && (
-          <Card style={{ padding: 0 }}>
-            <div style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid var(--color-border-light)' }}>
-              <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700' }}>Topic-wise Learning Flow</h3>
-            </div>
-            <div>
-              {topics.map((topic, index) => (
-                <div
-                  key={topic.id}
-                  style={{ ...s.topicRow, alignItems: 'flex-start', flexDirection: 'column', gap: 'var(--space-2)' }}
-                  onClick={() => toggleTopic(topic.id)}
-                  className="subject-card-hover"
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 'var(--space-3)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                      {topic.completed ? (
-                        <CheckCircle2 size={20} color="var(--color-success)" />
-                      ) : (
-                        <Circle size={20} color="var(--color-text-tertiary)" />
-                      )}
-                      <span style={{
-                        fontSize: 'var(--text-sm)',
-                        fontWeight: '500',
-                        color: topic.completed ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)',
-                        textDecoration: topic.completed ? 'line-through' : 'none'
-                      }}>
-                        {index + 1}. {topic.name}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(ROUTES.AI_CHAT, {
-                          state: {
-                            subject: activeSubject,
-                            context: { chapterId, chapterName: activeTitle, topic: topic.name },
-                            prefill: `Explain "${topic.name}" step by step`,
-                          },
-                        });
-                      }}
-                      title={`Ask AI about ${topic.name}`}
-                      aria-label={`Ask AI about ${topic.name}`}
-                      style={{ display: 'flex', alignItems: 'center', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-accent)', padding: '4px' }}
-                    >
-                      <Sparkles size={16} />
-                    </button>
-                  </div>
-
-                  {/* Study material attached to this topic */}
-                  {topic.resources.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', paddingLeft: '36px' }}>
-                      {topic.resources.map((r) => (
-                        <ResourceChip key={r.id} resource={r} onPlay={setActiveVideo} />
-                      ))}
-                    </div>
-                  )}
-                </div>
+      {/* Chapter study resources: the two PDF sections, side by side. */}
+      <div style={s.wideSections}>
+        {chapterResources.length > 0 && (
+          <div style={s.sidebarCard}>
+            <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>Chapter Resources</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
+              {chapterResources.map((r) => (
+                <ResourceChip key={r.id} resource={r} onPlay={setActiveVideo} />
               ))}
             </div>
-          </Card>
+          </div>
         )}
 
-        {/* Right Side: Chapter Study Resources */}
-        <div style={hasTopics ? undefined : s.wideSections}>
-          {chapterResources.length > 0 && (
-            <div style={s.sidebarCard}>
-              <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>Chapter Resources</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
-                {chapterResources.map((r) => (
-                  <ResourceChip key={r.id} resource={r} onPlay={setActiveVideo} />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {FILE_SECTIONS.map(({ category, title, empty }) => {
-            const files = downloads.filter((file) => file.category === category);
-            return (
-              <section key={category} style={s.sidebarCard} aria-label={title}>
-                <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>{title}</h3>
-                {loading && <SkeletonLine height={48} />}
-                {!loading && files.map((file) => <DownloadRow key={file.id} file={file} />)}
-                {!loading && files.length === 0 && (
-                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
-                    {loadFailed ? 'Could not load these files. Please refresh the page.' : empty}
-                  </p>
-                )}
-              </section>
-            );
-          })}
-        </div>
+        {FILE_SECTIONS.map(({ category, title, empty }) => {
+          const files = downloads.filter((file) => file.category === category);
+          return (
+            <section key={category} style={s.sidebarCard} aria-label={title}>
+              <h3 style={{ fontSize: 'var(--text-base)', fontWeight: '700', marginBottom: 'var(--space-4)' }}>{title}</h3>
+              {loading && <SkeletonLine height={48} />}
+              {!loading && files.map((file) => <DownloadRow key={file.id} file={file} />)}
+              {!loading && files.length === 0 && (
+                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+                  {loadFailed ? 'Could not load these files. Please refresh the page.' : empty}
+                </p>
+              )}
+            </section>
+          );
+        })}
       </div>
 
       {activeVideo && (
