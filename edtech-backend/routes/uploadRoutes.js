@@ -123,7 +123,27 @@ router.post('/', ...adminOnly, refuseUnreachableUpload, (req, res) => {
   });
 });
 
+/**
+ * Development only: a file uploaded on the live server exists only on that server's
+ * disk, while the database (shared with it) holds the link. A developer's backend
+ * therefore 404s every such View/Download. Send those to the live site instead, so
+ * the student pages work locally without first copying 500 files across
+ * (scripts/sync-uploads.sh copies them if you want them on disk).
+ *
+ * Never in production: there the file is either here or genuinely missing, and a
+ * redirect out of the API would only hide that.
+ */
+export const fallbackToLiveUploads = (req, res, next) => {
+  const origin = (process.env.UPLOADS_FALLBACK_ORIGIN
+    || (process.env.NODE_ENV === 'production' ? '' : 'https://studywisely.in')).replace(/\/+$/, '');
+  const name = path.basename(req.path);
+  // Only a plain upload name, so the path can never walk out of the uploads folder.
+  if (!origin || req.method !== 'GET' || !/^[\w.-]+$/.test(name) || name.startsWith('.')) return next();
+  res.set('Access-Control-Allow-Origin', '*');
+  return res.redirect(302, `${origin}/api/uploads/${encodeURIComponent(name)}${req.query?.download === '1' ? '?download=1' : ''}`);
+};
+
 // After the POST above; an unknown name falls through to the API's JSON 404.
-router.use(serveUploads);
+router.use(serveUploads, fallbackToLiveUploads);
 
 export default router;

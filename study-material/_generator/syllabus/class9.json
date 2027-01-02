@@ -1,0 +1,69 @@
+{
+  "board": "CBSE",
+  "classId": "Class 9",
+  "session": "2026-27",
+  "subjects": [
+    {
+      "name": "Science",
+      "slug": "science",
+      "chapters": [
+        { "number": 1, "name": "Matter in Our Surroundings", "unit": "Matter - Its Nature and Behaviour" },
+        { "number": 2, "name": "Is Matter Around Us Pure", "unit": "Matter - Its Nature and Behaviour" },
+        { "number": 3, "name": "Atoms and Molecules", "unit": "Matter - Its Nature and Behaviour" },
+        { "number": 4, "name": "Structure of the Atom", "unit": "Matter - Its Nature and Behaviour" },
+        { "number": 5, "name": "The Fundamental Unit of Life", "unit": "Organisation in the Living World" },
+        { "number": 6, "name": "Tissues", "unit": "Organisation in the Living World" },
+        { "number": 7, "name": "Motion", "unit": "Motion, Force and Work" },
+        { "number": 8, "name": "Force and Laws of Motion", "unit": "Motion, Force and Work" },
+        { "number": 9, "name": "Gravitation", "unit": "Motion, Force and Work" },
+        { "number": 10, "name": "Work and Energy", "unit": "Motion, Force and Work" },
+        { "number": 11, "name": "Sound", "unit": "Motion, Force and Work" },
+        { "number": 12, "name": "Improvement in Food Resources", "unit": "Food; Food Production" }
+      ]
+    },
+    {
+      "name": "Mathematics",
+      "slug": "mathematics",
+      "chapters": [
+        { "number": 1, "name": "Number Systems", "unit": "Number Systems" },
+        { "number": 2, "name": "Polynomials", "unit": "Algebra" },
+        { "number": 3, "name": "Coordinate Geometry", "unit": "Coordinate Geometry" },
+        { "number": 4, "name": "Linear Equations in Two Variables", "unit": "Algebra" },
+        { "number": 5, "name": "Introduction to Euclid's Geometry", "unit": "Geometry" },
+        { "number": 6, "name": "Lines and Angles", "unit": "Geometry" },
+        { "number": 7, "name": "Triangles", "unit": "Geometry" },
+        { "number": 8, "name": "Quadrilaterals", "unit": "Geometry" },
+        { "number": 9, "name": "Circles", "unit": "Geometry" },
+        { "number": 10, "name": "Heron's Formula", "unit": "Mensuration" },
+        { "number": 11, "name": "Surface Areas and Volumes", "unit": "Mensuration" },
+        { "number": 12, "name": "Statistics", "unit": "Statistics and Probability" }
+      ]
+    },
+    {
+      "name": "Social Science",
+      "slug": "social-science",
+      "chapters": [
+        { "number": 1, "name": "The French Revolution", "unit": "India and the Contemporary World - I" },
+        { "number": 2, "name": "Socialism in Europe and the Russian Revolution", "unit": "India and the Contemporary World - I" },
+        { "number": 3, "name": "Nazism and the Rise of Hitler", "unit": "India and the Contemporary World - I" },
+        { "number": 4, "name": "Forest Society and Colonialism", "unit": "India and the Contemporary World - I" },
+        { "number": 5, "name": "Pastoralists in the Modern World", "unit": "India and the Contemporary World - I" },
+        { "number": 6, "name": "India - Size and Location", "unit": "Contemporary India - I" },
+        { "number": 7, "name": "Physical Features of India", "unit": "Contemporary India - I" },
+        { "number": 8, "name": "Drainage", "unit": "Contemporary India - I" },
+        { "number": 9, "name": "Climate", "unit": "Contemporary India - I" },
+        { "number": 10, "name": "Natural Vegetation and Wildlife", "unit": "Contemporary India - I" },
+        { "number": 11, "name": "Population", "unit": "Contemporary India - I" },
+        { "number": 12, "name": "What is Democracy? Why Democracy?", "unit": "Democratic Politics - I" },
+        { "number": 13, "name": "Constitutional Design", "unit": "Democratic Politics - I" },
+        { "number": 14, "name": "Electoral Politics", "unit": "Democratic Politics - I" },
+        { "number": 15, "name": "Working of Institutions", "unit": "Democratic Politics - I" },
+        { "number": 16, "name": "Democratic Rights", "unit": "Democratic Politics - I" },
+        { "number": 17, "name": "The Story of Village Palampur", "unit": "Economics" },
+        { "number": 18, "name": "People as Resource", "unit": "Economics" },
+        { "number": 19, "name": "Poverty as a Challenge", "unit": "Economics" },
+        { "number": 20, "name": "Food Security in India", "unit": "Economics" }
+      ]
+    }
+  ]
+}

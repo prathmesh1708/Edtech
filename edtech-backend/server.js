@@ -16,7 +16,7 @@ import subscriptionRoutes from './routes/subscriptionRoutes.js';
 import dikshaRoutes from './routes/dikshaRoutes.js';
 import policyRoutes from './routes/policyRoutes.js';
 import aiTutorRoutes from './routes/aiTutorRoutes.js';
-import uploadRoutes, { serveUploads } from './routes/uploadRoutes.js';
+import uploadRoutes, { serveUploads, fallbackToLiveUploads } from './routes/uploadRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 
 // Load environment variables
@@ -57,7 +57,11 @@ const corsOptions = {
   // Only our own sites may call the API from a browser. Requests without an Origin header
   // (mobile apps, server-to-server, curl) are not browser cross-site calls and are allowed.
   origin: (origin, callback) => {
-    callback(null, !origin || allowedOrigins.includes(origin.replace(/\/+$/, '')));
+    if (!origin) return callback(null, true);
+    const clean = origin.replace(/\/+$/, '');
+    // Any port on the dev machine: vite picks a new one whenever 5173 is taken.
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(clean)) return callback(null, true);
+    callback(null, allowedOrigins.includes(clean));
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
@@ -94,7 +98,7 @@ app.use('/api/uploads', uploadRoutes);
 
 // Uploaded study material is served at /api/uploads/<name> by uploadRoutes. This older
 // path stays for links saved before that, and works only where /uploads reaches Node.
-app.use('/uploads', serveUploads);
+app.use('/uploads', serveUploads, fallbackToLiveUploads);
 
 // Error Handling middleware
 app.use(notFound);
